@@ -11,7 +11,15 @@ from typing import Any
 
 
 def _cwe_list(value: Any) -> set[str]:
-    return {f"CWE-{n}" for n in re.findall(r"(?:CWE[-_ ]?)?(\d{1,4})", str(value or ""), re.I)}
+    values = value if isinstance(value, (list, tuple, set)) else [value]
+    result: set[str] = set()
+    for item in values:
+        text = str(item or "")
+        matches = re.findall(r"CWE[-_ ]?(\d{1,5})", text, re.I)
+        if not matches and text.strip().isdigit():
+            matches = [text.strip()]
+        result.update(f"CWE-{int(number)}" for number in matches)
+    return result
 
 
 def _juliet_cwe(value: str) -> str:
@@ -123,29 +131,50 @@ def _observed(report: dict[str, Any]) -> dict[str, set[str]]:
 
 def evaluate_benchmark(report: dict[str, Any], expected_csv: str | Path) -> dict[str, Any]:
     observed = _observed(report)
-    rows = []
+    expected: dict[str, tuple[bool, tuple[str, ...]]] = {}
     with Path(expected_csv).open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.reader(handle)
-        header = None
-        for row in reader:
-            if not row: continue
-            if row[0].lstrip("# ").strip().lower() == "test name":
-                header = [cell.lstrip("# ").strip().lower() for cell in row]
-                continue
-            if header and row[0].startswith("BenchmarkTest"):
-                values = dict(zip(header, row))
-                name = values.get("test name", "").strip()
-                positive = values.get("real vulnerability", "").strip().lower() == "true"
-                cwe = next(iter(_cwe_list(values.get("cwe", ""))), "")
-                detected = cwe in observed.get(name, set()) if cwe else name in observed
-                rows.append((positive, detected, cwe))
-    if not rows:
+        rows = [row for row in reader if row]
+    header_index = next((index for index, row in enumerate(rows)
+                         if row[0].lstrip("# ").strip().lower() == "test name"), None)
+    if header_index is None:
+        raise ValueError("Aucun cas OWASP Benchmark lu: en-tête 'test name' absent du CSV expectedresults.")
+    header = [cell.lstrip("# ").strip().lower() for cell in rows[header_index]]
+    required = {"test name", "real vulnerability", "cwe"}
+    if not required.issubset(header):
+        raise ValueError("Le CSV OWASP Benchmark doit contenir test name, real vulnerability et CWE.")
+    required_length = max(header.index(field) for field in required) + 1
+    for row in rows[header_index + 1:]:
+        if len(row) < required_length:
+            continue
+        values = dict(zip(header, row))
+        name = values.get("test name", "").strip()
+        if not re.fullmatch(r"BenchmarkTest\d+", name, re.I):
+            continue
+        label = values.get("real vulnerability", "").strip().lower()
+        if label not in {"true", "false", "1", "0", "yes", "no"}:
+            continue
+        positive = label in {"true", "1", "yes"}
+        cwes = tuple(sorted(_cwe_list(values.get("cwe", ""))))
+        record = (positive, cwes)
+        if name in expected and expected[name] != record:
+            raise ValueError(f"Vérité terrain contradictoire pour {name} dans le CSV.")
+        expected[name] = record
+    metric_rows = []
+    for name, (positive, cwes) in expected.items():
+        detected_cwes = observed.get(name, set())
+        detected = bool(set(cwes).intersection(detected_cwes)) if cwes else bool(detected_cwes)
+        cwe_label = ",".join(cwes) if cwes else "UNKNOWN"
+        metric_rows.append((positive, detected, cwe_label))
+    if not metric_rows:
         raise ValueError("Aucun cas OWASP Benchmark lu. Vérifie expectedresults-*.csv.")
-    return _metrics(rows, "OWASP Benchmark")
+    return _metrics(metric_rows, "OWASP Benchmark")
 
 
 def evaluate_juliet(report: dict[str, Any], corpus_root: str | Path | None = None,
                     mode: str = "full") -> dict[str, Any]:
+    if mode not in {"full", "explicit"}:
+        raise ValueError("Le mode Juliet doit être 'full' ou 'explicit'.")
     if mode == "full" and corpus_root:
         root = Path(corpus_root)
         units, java_files = _juliet_units(root)
@@ -186,6 +215,9 @@ def evaluate_juliet(report: dict[str, Any], corpus_root: str | Path | None = Non
         result["note"] = "Score au niveau des méthodes bad/good et des fichiers explicitement suffixés; antbuild exclu. Les résultats sans CWE attendu ne sont pas comptés comme détection."
         return result
 
+    if mode == "full" and not corpus_root:
+        raise ValueError("--juliet-root est requis pour le mode full; utilise --juliet-mode explicit pour le score des rapports seuls.")
+
     # Explicitly labelled file mode retained for the documented 766-file subset.
     observed: dict[str, set[str]] = {}
     for row in report.get("findings", []):
@@ -196,14 +228,18 @@ def evaluate_juliet(report: dict[str, Any], corpus_root: str | Path | None = Non
     if corpus_root:
         root = Path(corpus_root)
         if not root.is_dir(): raise ValueError(f"Dossier Juliet introuvable : {root}")
-        for path in root.rglob("*"):
-            if not path.is_file(): continue
-            match = re.search(r"(CWE\d+_[^/]+?__[^/]+?)_(bad\d*|good\d*)\.[^.]+$", path.name, re.I)
-            if not match: continue
-            positive = match.group(2).lower().startswith("bad")
-            expected = {_juliet_cwe(match.group(1))}
-            detected = observed.get(path.name.lower(), set())
-            rows.append((positive, bool(detected & expected), _juliet_cwe(match.group(1))))
+        for directory, child_dirs, filenames in os.walk(root):
+            child_dirs[:] = [name for name in child_dirs if name.lower() not in {"antbuild", "build"}]
+            for filename in filenames:
+                if not filename.lower().endswith(".java"):
+                    continue
+                match = re.search(r"(CWE\d+_[^/]+?__[^/]+?)_(bad\d*|good\d*)\.java$", filename, re.I)
+                if not match:
+                    continue
+                positive = match.group(2).lower().startswith("bad")
+                expected_cwe = _juliet_cwe(match.group(1))
+                detected = observed.get(filename.lower(), set())
+                rows.append((positive, expected_cwe in detected, expected_cwe))
     else:
         for name, cwes in observed.items():
             match = re.search(r"(CWE\d+_[^/]+?__[^/]+?)_(bad\d*|good\d*)\.[^.]+$", name, re.I)
@@ -225,8 +261,10 @@ def _metric_counts(rows: list[tuple[bool, bool, str]]) -> dict[str, Any]:
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    false_positive_rate = fp / (fp + tn) if fp + tn else 0.0
     return {"TP": tp, "FP": fp, "TN": tn, "FN": fn, "precision": round(precision, 4),
-            "recall": round(recall, 4), "f1": round(f1, 4), "cases": len(rows)}
+            "recall": round(recall, 4), "detection_rate": round(recall, 4),
+            "false_positive_rate": round(false_positive_rate, 4), "f1": round(f1, 4), "cases": len(rows)}
 
 
 def _metrics(rows: list[tuple[bool, bool, str]], name: str) -> dict[str, Any]:
@@ -237,9 +275,120 @@ def _metrics(rows: list[tuple[bool, bool, str]], name: str) -> dict[str, Any]:
             "note": "Mesure indicative au niveau fichier/cas; le périmètre dépend du corpus fourni et la correspondance CWE doit être correcte."}
 
 
+def evaluate_comparison(semgrep_report: dict[str, Any], codeql_report: dict[str, Any],
+                        fusion_report: dict[str, Any], dataset: str, *,
+                        expected_csv: str | Path | None = None,
+                        juliet_root: str | Path | None = None,
+                        juliet_mode: str = "full") -> dict[str, Any]:
+    """Score the three configurations against one supplied ground-truth scope."""
+    def score(report: dict[str, Any]) -> dict[str, Any]:
+        if dataset == "benchmark":
+            if not expected_csv:
+                raise ValueError("--expected-csv est requis pour OWASP Benchmark.")
+            return evaluate_benchmark(report, expected_csv)
+        if dataset == "juliet":
+            return evaluate_juliet(report, juliet_root, juliet_mode)
+        raise ValueError(f"Jeu de données non pris en charge: {dataset}")
+
+    configurations = {
+        "Semgrep": score(semgrep_report),
+        "CodeQL": score(codeql_report),
+        "Fusion": score(fusion_report),
+    }
+    semgrep_metrics, codeql_metrics, fusion_metrics = (configurations[name] for name in ("Semgrep", "CodeQL", "Fusion"))
+    report_inputs = {"Semgrep": semgrep_report, "CodeQL": codeql_report, "Fusion": fusion_report}
+    tool_metadata = {}
+    for name, report in report_inputs.items():
+        execution = report.get("execution")
+        if isinstance(execution, dict):
+            tool_metadata[name] = execution
+        else:
+            tool_metadata[name] = {"status": "not recorded in source report"}
+    cwes = sorted(set().union(*(set(metrics.get("by_cwe", {})) for metrics in configurations.values())))
+    by_cwe = {cwe: {name: configurations[name].get("by_cwe", {}).get(cwe, _metric_counts([]))
+                    for name in configurations} for cwe in cwes}
+    return {
+        "dataset": dataset,
+        "evaluation_scope": {"expected_csv": str(expected_csv) if expected_csv else None,
+                             "juliet_root": str(juliet_root) if juliet_root else None,
+                             "juliet_mode": juliet_mode if dataset == "juliet" else None},
+        "unit": "cas étiqueté (détection si CWE attendu présent)",
+        "configurations": configurations,
+        "tool_metadata": tool_metadata,
+        "by_cwe": by_cwe,
+        "comparison": {
+            "fusion_f1_delta_vs_semgrep": round(fusion_metrics["f1"] - semgrep_metrics["f1"], 4),
+            "fusion_f1_delta_vs_codeql": round(fusion_metrics["f1"] - codeql_metrics["f1"], 4),
+            "fusion_recall_delta_vs_semgrep": round(fusion_metrics["recall"] - semgrep_metrics["recall"], 4),
+            "fusion_recall_delta_vs_codeql": round(fusion_metrics["recall"] - codeql_metrics["recall"], 4),
+            "fusion_fp_delta_vs_semgrep": fusion_metrics["FP"] - semgrep_metrics["FP"],
+            "fusion_fp_delta_vs_codeql": fusion_metrics["FP"] - codeql_metrics["FP"],
+        },
+        "note": "Les trois rapports doivent provenir de la même version et du même corpus; la fusion ne doit pas être interprétée comme une preuve de vulnérabilité.",
+    }
+
+
+def comparison_markdown(result: dict[str, Any]) -> str:
+    """Render the three-run evaluation as a reviewable Markdown report."""
+    configurations = result["configurations"]
+    lines = [
+        f"# Comparaison des analyseurs — {result['dataset']}", "",
+        f"**Unité :** {result['unit']}", "",
+        "> Comparer uniquement des rapports issus du même corpus, de la même version et des mêmes paramètres. Une alerte n'est pas une vulnérabilité confirmée.", "",
+        "## Résultats globaux", "",
+        "| Configuration | Cas | TP | FP | TN | FN | Précision | Rappel | F1 | Taux faux positifs |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name in ("Semgrep", "CodeQL", "Fusion"):
+        metrics = configurations[name]
+        lines.append(
+            f"| {name} | {metrics['cases']} | {metrics['TP']} | {metrics['FP']} | {metrics['TN']} | {metrics['FN']} | "
+            f"{metrics['precision']:.2%} | {metrics['recall']:.2%} | {metrics['f1']:.2%} | {metrics['false_positive_rate']:.2%} |"
+        )
+    delta = result["comparison"]
+    lines += [
+        "", "## Écart de la fusion", "",
+        f"- F1 vs Semgrep : {delta['fusion_f1_delta_vs_semgrep']:+.2%}; vs CodeQL : {delta['fusion_f1_delta_vs_codeql']:+.2%}.",
+        f"- Rappel vs Semgrep : {delta['fusion_recall_delta_vs_semgrep']:+.2%}; vs CodeQL : {delta['fusion_recall_delta_vs_codeql']:+.2%}.",
+        f"- Faux positifs supplémentaires : {delta['fusion_fp_delta_vs_semgrep']:+d} vs Semgrep; {delta['fusion_fp_delta_vs_codeql']:+d} vs CodeQL.",
+        "", "## Résultats par CWE", "",
+        "| CWE | Outil | Cas | TP | FP | TN | FN | Précision | Rappel | F1 |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for cwe, tools in result.get("by_cwe", {}).items():
+        for name in ("Semgrep", "CodeQL", "Fusion"):
+            metrics = tools[name]
+            lines.append(
+                f"| {cwe} | {name} | {metrics['cases']} | {metrics['TP']} | {metrics['FP']} | {metrics['TN']} | {metrics['FN']} | "
+                f"{metrics['precision']:.2%} | {metrics['recall']:.2%} | {metrics['f1']:.2%} |"
+            )
+    scope = result.get("evaluation_scope", {})
+    lines += ["", "## Périmètre", ""]
+    lines += ["### Métadonnées des outils", ""]
+    for name, metadata in result.get("tool_metadata", {}).items():
+        if metadata.get("status") == "not recorded in source report":
+            lines.append(f"- **{name} :** version/statut absents du rapport source.")
+            continue
+        parts = []
+        for tool, item in metadata.items():
+            if isinstance(item, dict):
+                parts.append(f"{tool}: {item.get('status', 'inconnu')}, {item.get('version', 'version inconnue')}")
+        lines.append(f"- **{name} :** " + ("; ".join(parts) if parts else str(metadata)))
+    for key, value in scope.items():
+        if value:
+            lines.append(f"- **{key} :** `{value}`")
+    lines += ["", f"_{result['note']}_", ""]
+    return "\n".join(lines)
+
+
 def evaluate(report_path: str | Path, dataset: str, expected_csv: str | Path | None = None,
              juliet_root: str | Path | None = None, juliet_mode: str = "full") -> dict[str, Any]:
-    report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    try:
+        report = json.loads(Path(report_path).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Impossible de lire le rapport d'évaluation {report_path}: {exc}") from exc
+    if not isinstance(report, dict) or not isinstance(report.get("findings"), list):
+        raise ValueError("Le rapport d'évaluation doit être un report.json normalisé contenant 'findings'.")
     if dataset == "benchmark":
         if not expected_csv: raise ValueError("--expected-csv est requis pour OWASP Benchmark.")
         return evaluate_benchmark(report, expected_csv)

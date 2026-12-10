@@ -5,10 +5,16 @@ import json
 import hashlib
 from html import escape
 import os
+from pathlib import Path
+import sys
+import uuid
 from typing import Any
 
-from .core import Finding, Verdict, arbitrate, parse_sarif, parse_semgrep, report_json, report_markdown
+from .core import Finding, Verdict, arbitrate, markdown_escape, parse_sarif, parse_semgrep, report_json, report_markdown
 from .ai_agent import AIReviewError, load_project_env, review_finding
+
+
+MAX_REPORT_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
 def _review_key(verdict: Verdict) -> str:
@@ -26,6 +32,8 @@ def _review_key(verdict: Verdict) -> str:
 
 
 def _read_upload(upload: Any, kind: str) -> list[Finding]:
+    if upload.size > MAX_REPORT_UPLOAD_BYTES:
+        raise ValueError(f"Le fichier {upload.name} dépasse la limite de 20 Mio.")
     try:
         data = json.loads(upload.getvalue().decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -133,7 +141,7 @@ def main() -> None:
         st.markdown("<div class='masthead-logo'>CA</div><h3>Code Audit</h3>", unsafe_allow_html=True)
         st.caption("ESPACE D'ANALYSE STATIQUE")
         st.markdown("**Espace de travail**")
-        mode = st.radio("Source", ["Démo", "Importer des rapports"], label_visibility="collapsed", index=0)
+        mode = st.radio("Source", ["Démo", "Importer des rapports", "Analyser un dépôt"], label_visibility="collapsed", index=0)
         st.divider()
         st.markdown("**Analyseurs**")
         st.markdown("Semgrep  ·  CodeQL")
@@ -144,10 +152,11 @@ def main() -> None:
 
     findings: list[Finding] = []
     reports_loaded = False
+    analyzer_status: list[tuple[str, str, str]] = []
     if mode == "Démo":
         findings = _demo()
         run_label = "DEMO · EXEMPLE"
-    else:
+    elif mode == "Importer des rapports":
         run_label = "IMPORT · JSON / SARIF"
 
     st.markdown(f"""
@@ -165,7 +174,7 @@ def main() -> None:
 
     if mode == "Démo":
         st.caption("DÉMO GUIDÉE  /  Semgrep et CodeQL signalent le même cas d'injection SQL; l'arbitrage les regroupe en un constat.")
-    else:
+    elif mode == "Importer des rapports":
         st.markdown("<div class='section-title'>Importer des résultats</div><div class='section-subtitle'>Ajoute un export Semgrep, un SARIF CodeQL, ou les deux.</div>", unsafe_allow_html=True)
         left, right = st.columns(2)
         semgrep_upload = left.file_uploader("Semgrep · JSON", type=["json"], key="semgrep")
@@ -177,19 +186,69 @@ def main() -> None:
             try:
                 if semgrep_upload is not None:
                     findings.extend(_read_upload(semgrep_upload, "semgrep"))
+                    analyzer_status.append(("Semgrep", "Importé", semgrep_upload.name))
                 if codeql_upload is not None:
                     findings.extend(_read_upload(codeql_upload, "sarif"))
+                    analyzer_status.append(("CodeQL", "Importé", codeql_upload.name))
             except ValueError as exc:
                 st.error(str(exc))
                 return
+    else:
+        run_label = "SCAN · SEMGREP / CODEQL"
+        st.markdown("<div class='section-title'>Lancer une analyse locale</div><div class='section-subtitle'>Saisis le dossier du projet. Les outils tourneront sur ta machine; le code source n'est pas envoyé à Gemini par ce scan.</div>", unsafe_allow_html=True)
+        source_path = st.text_input("Dossier du projet à analyser", placeholder=r"C:\chemin\vers\mon-projet", key="local-source-path")
+        language = st.selectbox("Langage CodeQL", ["python", "java-kotlin", "javascript", "csharp", "cpp", "go", "ruby", "swift"], key="local-codeql-language")
+        semgrep_config = st.text_input("Configuration Semgrep", value="semgrep_rules.yml", key="local-semgrep-config")
+        if source_path != st.session_state.get("sast_scan_source"):
+            st.session_state.pop("sast_scan_findings", None)
+            st.session_state.pop("sast_scan_execution", None)
+        if st.button("Lancer Semgrep + CodeQL", type="primary", key="run-local-sast"):
+            from .orchestrator import SASTOrchestrator
+            semgrep_candidate = Path(sys.executable).resolve().parent / "semgrep.exe"
+            semgrep_executable = str(semgrep_candidate) if semgrep_candidate.is_file() else "semgrep"
+            codeql_candidate = Path("data/codeql/codeql/codeql.exe")
+            codeql_executable = str(codeql_candidate) if codeql_candidate.is_file() else "codeql"
+            database = Path("build") / f"codeql-ui-{uuid.uuid4().hex[:8]}"
+            try:
+                with st.spinner("Les analyseurs travaillent sur le dépôt indiqué…"):
+                    scan = SASTOrchestrator().run_source(
+                        source_path, codeql_database=str(database), codeql_language=language,
+                        semgrep_config=semgrep_config.strip() or "auto",
+                        semgrep_executable=semgrep_executable, codeql_executable=codeql_executable,
+                    )
+                st.session_state["sast_scan_source"] = source_path
+                st.session_state["sast_scan_findings"] = [item.finding for group in scan.groups for item in group.findings]
+                st.session_state["sast_scan_execution"] = scan.report.get("execution", {})
+            except (OSError, ValueError, RuntimeError) as exc:
+                st.error(f"Impossible d'orchestrer le scan : {exc}")
+        findings = st.session_state.get("sast_scan_findings", [])
+        reports_loaded = bool(st.session_state.get("sast_scan_execution"))
+        analyzer_status.extend(
+            (name, str(item.get("status", "inconnu")), f"version {item.get('version', 'inconnue')} · {item.get('finding_count', 0)} constat(s)")
+            for name, item in st.session_state.get("sast_scan_execution", {}).items()
+        )
+        if reports_loaded:
+            with st.expander("Statut détaillé du dernier scan", expanded=True):
+                for name, item in st.session_state["sast_scan_execution"].items():
+                    if item.get("status") == "failed":
+                        st.error(f"{name} — {item.get('error', 'échec sans diagnostic')}")
+                    else:
+                        st.success(f"{name} — {item.get('status')}; {item.get('version')}; {item.get('finding_count')} constat(s); {item.get('duration_seconds')} s")
 
     if not findings:
-        if reports_loaded:
+        if reports_loaded and mode == "Analyser un dépôt":
+            execution = st.session_state.get("sast_scan_execution", {})
+            if any(item.get("status") == "failed" for item in execution.values()):
+                st.warning("Aucun constat n'a été produit par ce scan. Consulte les statuts ci-dessus : au moins un analyseur a échoué.")
+            else:
+                st.success("Le scan s'est terminé sans constater de problème avec les analyseurs sélectionnés.")
+        elif reports_loaded:
             st.success("Les rapports sont valides et ne contiennent aucun constat.")
         return
 
     verdicts = arbitrate(findings)
-    result = report_json(verdicts)
+    execution = st.session_state.get("sast_scan_execution", {}) if mode == "Analyser un dépôt" else None
+    result = report_json(verdicts, execution=execution)
     review_store = st.session_state.setdefault("sast_ai_reviews", {})
     st.markdown("<div class='section-title'>Synthèse de l'audit</div>", unsafe_allow_html=True)
     metrics = st.columns(4)
@@ -197,9 +256,17 @@ def main() -> None:
     metrics[1].metric("Critiques", sum(v.severity == "CRITICAL" for v in verdicts))
     metrics[2].metric("Élevés", sum(v.severity == "HIGH" for v in verdicts))
     metrics[3].metric("Multi-outils", sum(len(v.sources) > 1 for v in verdicts))
+    secondary_metrics = st.columns(3)
+    secondary_metrics[0].metric("Moyens", sum(v.severity == "MEDIUM" for v in verdicts))
+    secondary_metrics[1].metric("Faibles", sum(v.severity == "LOW" for v in verdicts))
+    secondary_metrics[2].metric("Inconnus", sum(v.severity == "UNKNOWN" for v in verdicts))
+    if analyzer_status:
+        with st.expander("État des analyseurs importés", expanded=False):
+            for tool, status, filename in analyzer_status:
+                st.write(f"**{tool} :** {status} — `{filename}`")
 
-    severity_colors = {"CRITICAL":"#b42332", "HIGH":"#cf5939", "MEDIUM":"#ad791d", "LOW":"#36816d", "INFO":"#697d91"}
-    severity_order = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+    severity_colors = {"CRITICAL":"#b42332", "HIGH":"#cf5939", "MEDIUM":"#ad791d", "LOW":"#36816d", "INFO":"#697d91", "UNKNOWN":"#77808a"}
+    severity_order = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNKNOWN"]
     severity_html = "<div class='severity-line'><span class='severity-label'>Sévérité</span>"
     for level in severity_order:
         count = sum(v.severity == level for v in verdicts)
@@ -207,10 +274,12 @@ def main() -> None:
     st.markdown(severity_html + "</div>", unsafe_allow_html=True)
 
     st.markdown("<div class='section-title'>File de constats</div>", unsafe_allow_html=True)
-    filters = st.columns([1, 1.15, 2.7])
+    filters = st.columns([1, 1.15, 1.3, 2.4])
     selected_severity = filters[0].selectbox("Sévérité", ["Toutes", *severity_order], key="severity-filter")
     selected_tool = filters[1].selectbox("Analyseur", ["Tous", "Semgrep", "CodeQL", "Plusieurs outils"], key="tool-filter")
-    query = filters[2].text_input("Rechercher", placeholder="Fichier, règle, CWE ou message", key="finding-search")
+    cwe_options = sorted({cwe for verdict in verdicts for cwe in verdict.finding.cwes})
+    selected_cwe = filters[2].selectbox("CWE", ["Tous", *cwe_options], key="cwe-filter")
+    query = filters[3].text_input("Rechercher", placeholder="Fichier, règle, CWE ou message", key="finding-search")
 
     filtered: list[Verdict] = []
     for verdict in verdicts:
@@ -222,6 +291,8 @@ def main() -> None:
         if selected_tool == "CodeQL" and not any("codeql" in source.lower() for source in verdict.sources):
             continue
         if selected_tool == "Plusieurs outils" and len(verdict.sources) < 2:
+            continue
+        if selected_cwe != "Tous" and selected_cwe not in finding.cwes:
             continue
         search_text = " ".join((finding.path, finding.rule_id, finding.message, *finding.cwes)).lower()
         if query.strip().lower() not in search_text:
@@ -271,6 +342,16 @@ def main() -> None:
             </div>
             """, unsafe_allow_html=True)
             st.caption(selected_finding.rationale)
+            st.caption(f"Déduplication : {selected_finding.dedup_reason}")
+            st.caption(f"Confiance : {selected_finding.confidence_rationale}")
+            if selected_finding.unresolved_disagreement:
+                st.warning(f"Désaccord de sévérité à résoudre : {selected_finding.original_severities}")
+            with st.expander("Preuves d'origine des analyseurs"):
+                for evidence in selected_finding.evidence:
+                    st.markdown(f"**{evidence.tool} · {evidence.rule_id} · {evidence.severity}**")
+                    st.write(f"{evidence.path}:{evidence.line} — {evidence.message}")
+                    if evidence.raw_evidence:
+                        st.json(evidence.raw_evidence)
             st.markdown("**Revue assistée par IA**")
             st.caption("Au clic, un seul constat (sans code source ni chemin absolu) est envoyé à l'API Gemini. L'agent fournit un avis; il ne change pas le verdict ni sa sévérité.")
             identity = _review_key(selected_finding)
@@ -289,6 +370,7 @@ def main() -> None:
                 st.write(ai_review["summary"])
                 st.caption(f"Niveau de preuve déclaré : {ai_review['evidence_level']} · modèle : {ai_review['model']}")
                 st.write(f"**Note ASVS :** {ai_review['asvs_note']}")
+                st.write(f"**Piste de correction :** {ai_review.get('remediation', 'Non fournie par la version précédente du modèle.')}")
                 st.write("**Vérifications suggérées :**")
                 for step in ai_review["review_steps"]:
                     st.markdown(f"- {step}")
@@ -307,16 +389,17 @@ def main() -> None:
                 "line": verdict.finding.line,
                 **review_store[identity],
             })
-    markdown_report = report_markdown(verdicts)
+    markdown_report = report_markdown(verdicts, execution=execution)
     if current_ai_reviews:
         result["ai_reviews"] = current_ai_reviews
         markdown_report += "\n\n## Avis consultatifs de l'agent IA\n\n"
         for ai_review in current_ai_reviews:
             markdown_report += (
-                f"### {ai_review['rule_id']} — {ai_review['path']}:{ai_review['line']}\n\n"
-                f"{ai_review['summary']}\n\n**Niveau de preuve indicatif :** {ai_review['evidence_level']}\n\n"
-                f"**Note ASVS :** {ai_review['asvs_note']}\n\n"
-                + "\n".join(f"- {step}" for step in ai_review["review_steps"]) + "\n\n"
+                f"### {markdown_escape(ai_review['rule_id'])} — {markdown_escape(ai_review['path'])}:{ai_review['line']}\n\n"
+                f"{markdown_escape(ai_review['summary'])}\n\n**Niveau de preuve indicatif :** {markdown_escape(ai_review['evidence_level'])}\n\n"
+                f"**Note ASVS :** {markdown_escape(ai_review['asvs_note'])}\n\n"
+                f"**Piste de correction :** {markdown_escape(ai_review.get('remediation', 'À confirmer manuellement.'))}\n\n"
+                + "\n".join(f"- {markdown_escape(step)}" for step in ai_review["review_steps"]) + "\n\n"
             )
     export_columns[0].download_button(
         "Télécharger Markdown", markdown_report, file_name="rapport-audit-sast.md",

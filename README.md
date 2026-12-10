@@ -1,6 +1,6 @@
 # Agent de conformité et d'audit de code SAST orchestré
 
-Prototype pédagogique en Python. Le moteur CLI fonctionne sans dépendance Python externe; l'interface graphique utilise Streamlit en option. Le système prend les résultats de plusieurs analyseurs statiques, normalise les formats, regroupe les constats qui partagent chemin + ligne + CWE (ou règle), conserve la sévérité la plus élevée et rédige des rapports Markdown/JSON avec des pistes ASVS.
+Prototype pédagogique en Python. Le moteur CLI fonctionne sans dépendance Python externe; Streamlit et pytest sont des options. L'orchestrateur enchaîne quatre agents déterministes avec des contrats structurés; un réviseur Gemini facultatif produit un avis séparé. Les données sont normalisées, dédupliquées prudemment, arbitrées sans baisser la sévérité, puis rapportées avec des pistes ASVS 5.0.0 versionnées.
 
 ## Démarrer en deux minutes
 
@@ -89,6 +89,12 @@ python -m sast_audit.cli evaluate --report build/benchmark/report.json --dataset
 python -m sast_audit.cli evaluate --report build/juliet/report.json --dataset juliet --juliet-root chemin/vers/Juliet
 ```
 
+Pour comparer Semgrep seul, CodeQL seul et la fusion sur les mêmes rapports et le même jeu attendu (JSON + Markdown) :
+
+```powershell
+python -m sast_audit.cli compare --semgrep-report build/benchmark-semgrep/report.json --codeql-report build/benchmark-codeql/report.json --fusion-report build/benchmark-fusion/report.json --dataset benchmark --expected-csv data/OWASPBenchmarkPython/expectedresults-0.1.csv --out build/benchmark-comparison.json
+```
+
 Pour reproduire la mesure publiée sur les variantes Juliet explicitement nommées, prépare le sous-ensemble avec `scripts/prepare_juliet_subset.py` puis scanne `juliet-labelled/testcases`. L'évaluateur par défaut sait aussi repérer les méthodes vulnérables et sûres cohabitant dans un fichier, mais cette extension ne change pas le périmètre des analyses déjà réalisées.
 
 Exemple d'analyse et de comparaison sur OWASP Benchmark Python avec les deux outils :
@@ -104,10 +110,22 @@ L'évaluation OWASP Benchmark lit les cas et CWE attendus du CSV officiel. Pour 
 
 ## Architecture des agents
 
-1. **Lanceur-Analyseurs** — importe Semgrep JSON / CodeQL SARIF ou exécute Semgrep et CodeQL sur des entrées préparées.
-2. **Déduplicateur** — forme des groupes à partir du fichier, de la ligne et du CWE (règle comme repli).
-3. **Évaluateur-Sévérité** — conserve la sévérité maximale, expose les outils contributeurs et calcule une confiance indicative.
-4. **Rédacteur-ASVS déterministe** — crée un rapport argumenté. Les correspondances précises incluses sont limitées à CWE-89, CWE-78 et CWE-611; les autres restent explicitement à vérifier manuellement.
+```text
+Sources / rapports JSON-SARIF
+            │
+            ▼
+ Orchestrateur central → Lanceur-Analyseurs → Semgrep + CodeQL
+            │
+            ▼
+ Déduplicateur → Évaluateur-Sévérité → Rédacteur-ASVS → Markdown/JSON
+                                                         │
+                          Revue Gemini optionnelle ←─────┘ (avis seulement)
+```
+
+1. **Lanceur-Analyseurs** — importe Semgrep JSON / CodeQL SARIF, ou lance les deux outils en parallèle. Capture statut, code de sortie, durée, version et erreurs; un échec n'est jamais rendu comme une analyse vide réussie.
+2. **Déduplicateur** — identifiant stable; utilise les empreintes identiques, puis fichier/emplacement/CWE, et seulement en proximité configurable une similarité de message. Il conserve les preuves et la raison de chaque fusion.
+3. **Évaluateur-Sévérité** — normalise labels et scores CVSS texte ou numérique; conserve la sévérité maximale et expose sévérités sources, désaccords et confiance séparée.
+4. **Rédacteur-ASVS déterministe** — ajoute références versionnées et vérifiées pour CWE-79, CWE-89, CWE-78 et CWE-611, avec explication et piste de remédiation. Un mapping est candidat; CWE inconnue signifie revue manuelle.
 
 5. **Agent IA de triage (optionnel)** — sur demande explicite dans l'interface, envoie les métadonnées d'un constat à l'API Gemini, demande un avis structuré en français et propose des vérifications à faire. Il n'a pas accès au code source, ne change ni le verdict ni la sévérité, et son avis doit être vérifié par une personne.
 
@@ -131,11 +149,22 @@ Dans l'application, sélectionne un constat puis clique **Demander l'avis de l'a
 ## Limites connues
 
 - Les outils SAST ont des faux positifs et faux négatifs; leur sortie n'est pas une preuve d'exploitabilité.
-- Le regroupement par chemin + ligne + CWE est volontairement simple; les chemins relatifs et les positions peuvent différer entre outils.
+- Le rapprochement par empreinte ou lignes proches avec CWE et message similaire reste une heuristique prudente, non une preuve de vulnérabilité identique.
 - Une correspondance ASVS candidate ne signifie pas conformité au standard. Version utilisée : ASVS 5.0.0.
 - CodeQL doit d'abord disposer d'une base compatible avec le projet; OWASP Benchmark et Juliet ne sont pas téléchargés ni compilés automatiquement.
 - Le score dépend de la version des corpus, des packs de règles et de la configuration; note-les dans tout rapport académique.
 - L'avis de l'agent IA dépend du modèle et de son accès API; il est consultatif et peut se tromper. L'application conserve le résultat déterministe comme décision de référence.
+
+## Tests automatisés
+
+Installer les dépendances de test dans l'environnement virtuel, puis lancer la suite :
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[test]"
+pytest
+```
+
+Les tests simulent les appels réseau et sous-processus; ils ne requièrent ni clé Gemini ni scan des corpus complets.
 
 ## Sources de référence
 

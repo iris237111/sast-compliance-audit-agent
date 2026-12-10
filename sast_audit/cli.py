@@ -1,25 +1,16 @@
-"""CLI de démonstration et connecteurs facultatifs Semgrep / CodeQL."""
+"""CLI du pipeline SAST, du lancement des analyseurs et de l'évaluation."""
 from __future__ import annotations
 
 import argparse
 import json
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
+from typing import Any
 
-from .core import Finding, arbitrate, load_findings, parse_sarif, parse_semgrep, report_json, report_markdown
-from .evaluation import evaluate
-
-
-def _write_reports(findings: list[Finding], output: Path) -> None:
-    output.mkdir(parents=True, exist_ok=True)
-    verdicts = arbitrate(findings)
-    (output / "report.md").write_text(report_markdown(verdicts), encoding="utf-8")
-    (output / "report.json").write_text(json.dumps(report_json(verdicts), indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"Rapports écrits dans : {output.resolve()}")
-    print(f"Constats après déduplication : {len(verdicts)}")
+from .analyzers import AnalyzerExecution, AnalyzerLauncherAgent
+from .core import Finding, parse_sarif, parse_semgrep
+from .evaluation import comparison_markdown, evaluate, evaluate_comparison
+from .orchestrator import orchestrate
 
 
 def _demo() -> list[Finding]:
@@ -27,82 +18,96 @@ def _demo() -> list[Finding]:
         {"check_id": "python.lang.security.audit.dangerous-subprocess-use", "path": "examples/vulnerable_app.py", "start": {"line": 12}, "extra": {"message": "Commande shell construite avec une entrée non fiable", "severity": "ERROR", "metadata": {"cwe": ["CWE-78"], "confidence": "HIGH"}}},
         {"check_id": "python.django.security.audit.raw-sql", "path": "examples/vulnerable_app.py", "start": {"line": 20}, "extra": {"message": "Requête SQL construite par concaténation", "severity": "WARNING", "metadata": {"cwe": ["CWE-89"]}}},
     ]}
-    sarif = {"runs": [{"tool": {"driver": {"name": "CodeQL", "rules": [{"id": "py/sql-injection", "properties": {"security-severity": "8.0", "tags": ["external/cwe/cwe-089"]}}]}}, "results": [{"ruleId": "py/sql-injection", "level": "error", "message": {"text": "User-controlled data reaches a SQL query"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "examples/vulnerable_app.py"}, "region": {"startLine": 20}}}]}]}]}
+    sarif = {"runs": [{"tool": {"driver": {"name": "CodeQL", "rules": [{"id": "py/sql-injection", "properties": {"security-severity": "8.0", "tags": ["external/cwe/cwe-089"]}}]}}, "results": [{"ruleId": "py/sql-injection", "level": "error", "message": {"text": "Requête SQL construite avec une entrée non fiable"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "examples/vulnerable_app.py"}, "region": {"startLine": 20}}}]}]}]}
     return parse_semgrep(semgrep) + parse_sarif(sarif)
 
 
-def _run_semgrep(source: Path, config: str) -> list[Finding]:
-    if not shutil.which("semgrep"):
-        raise RuntimeError("Semgrep absent. Installe-le, ou fournis --semgrep-json.")
-    cmd = ["semgrep", "scan", "--json", "--config", config, str(source)]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode not in (0, 1):
-        raise RuntimeError(f"Semgrep a échoué ({result.returncode}): {result.stderr[-1200:]}")
-    return parse_semgrep(json.loads(result.stdout), source)
+def _write_reports(findings: list[Finding], output: Path,
+                   executions: dict[str, AnalyzerExecution] | None = None) -> bool:
+    execution_data = {name: item.to_dict() for name, item in (executions or {}).items()}
+    result = orchestrate(findings, execution=execution_data or None)
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "report.md").write_text(result.markdown, encoding="utf-8")
+    (output / "report.json").write_text(json.dumps(result.report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"Rapports écrits dans : {output.resolve()}")
+    print(f"Constats normalisés : {len(findings)}; groupes après déduplication : {len(result.verdicts)}")
+    failed = False
+    for name, execution in (executions or {}).items():
+        print(f"{execution.tool}: {execution.status}, {execution.finding_count} constat(s), {execution.version}")
+        if execution.error:
+            print(f"  {execution.error}", file=sys.stderr)
+        failed |= execution.status == "failed"
+    return failed
 
 
-def _run_codeql(database: Path, output_file: Path, queries: str | None, codeql_cli: str = "codeql",
-                source_root: Path | None = None) -> list[Finding]:
-    executable = codeql_cli if Path(codeql_cli).is_file() else shutil.which(codeql_cli)
-    if not executable:
-        raise RuntimeError("CodeQL CLI absent. Installe-le, ou fournis --codeql-sarif.")
-    cmd = [str(executable), "database", "analyze", str(database), "--format=sarif-latest", f"--output={output_file}"]
-    if queries: cmd.append(queries)
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode:
-        raise RuntimeError(f"CodeQL a échoué ({result.returncode}): {result.stderr[-1200:]}")
-    return load_findings(output_file, "sarif", source_root)
+def _read_report(path: Path, kind: str) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Impossible de lire {path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"Le rapport {path} doit contenir un objet JSON.")
+    if kind in {"semgrep", "sarif", "fusion"} and isinstance(value.get("findings"), list):
+        return value
+    if kind == "semgrep":
+        if isinstance(value.get("results"), list):
+            raise ValueError(f"{path} est un export Semgrep brut; fournis plutôt report.json après la commande analyze.")
+        raise ValueError(f"Rapport Semgrep normalisé invalide: {path}")
+    if kind == "sarif":
+        if isinstance(value.get("runs"), list):
+            raise ValueError(f"{path} est un SARIF brut; fournis plutôt report.json après la commande analyze.")
+        raise ValueError(f"Rapport CodeQL normalisé invalide: {path}")
+    if kind == "fusion":
+        raise ValueError(f"Rapport fusion normalisé invalide: {path}")
+    return value
 
 
-def _create_codeql_database(source: Path, database: Path, language: str, build_mode: str,
-                            codeql_cli: str = "codeql") -> None:
-    executable = codeql_cli if Path(codeql_cli).is_file() else shutil.which(codeql_cli)
-    if not executable:
-        raise RuntimeError("CodeQL CLI absent. Installe-le, ou fournis --codeql-sarif.")
-    cmd = [str(executable), "database", "create", str(database), f"--language={language}",
-           f"--source-root={source}", f"--build-mode={build_mode}"]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode:
-        raise RuntimeError(f"Création de base CodeQL échouée ({result.returncode}): {result.stderr[-1600:]}")
-
-
-def _analyze_codeql(database: Path, queries: str | None, codeql_cli: str,
-                    sarif_out: Path | None = None, source_root: Path | None = None) -> list[Finding]:
-    if sarif_out:
-        sarif_out.parent.mkdir(parents=True, exist_ok=True)
-        return _run_codeql(database, sarif_out, queries, codeql_cli, source_root)
-    with tempfile.TemporaryDirectory(prefix="sast-audit-") as temp:
-        return _run_codeql(database, Path(temp) / "codeql.sarif", queries, codeql_cli, source_root)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="sast-audit", description="Arbitre des résultats Semgrep et CodeQL, puis génère des rapports.")
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="sast-audit", description="Orchestre Semgrep et CodeQL, arbitre les alertes et produit des rapports explicables.")
     sub = parser.add_subparsers(dest="command", required=True)
-    demo = sub.add_parser("demo", help="Générer un exemple autonome sans installer d'analyseurs")
+
+    demo = sub.add_parser("demo", help="Générer un exemple sans lancer les outils")
     demo.add_argument("--out", type=Path, default=Path("build/demo"))
-    analyze = sub.add_parser("analyze", help="Importer les rapports JSON/SARIF ou lancer Semgrep/CodeQL")
+
+    analyze = sub.add_parser("analyze", help="Importer des rapports ou lancer Semgrep/CodeQL")
     analyze.add_argument("--semgrep-json", type=Path)
-    analyze.add_argument("--codeql-sarif", type=Path)
-    analyze.add_argument("--source", type=Path, help="Dépôt à analyser avec Semgrep")
+    analyze.add_argument("--codeql-sarif", type=Path, help="SARIF existant à importer")
+    analyze.add_argument("--source", type=Path, help="Analyser ce dépôt avec Semgrep")
     analyze.add_argument("--semgrep-config", default="auto")
-    analyze.add_argument("--codeql-db", type=Path, help="Base CodeQL préalablement créée")
-    analyze.add_argument("--codeql-cli", default="codeql", help="Nom de commande ou chemin vers codeql.exe")
+    analyze.add_argument("--codeql-db", type=Path, help="Base CodeQL déjà créée")
+    analyze.add_argument("--codeql-cli", default="codeql")
     analyze.add_argument("--codeql-source-root", type=Path, help="Créer une base CodeQL depuis ce dépôt")
-    analyze.add_argument("--codeql-language", help="Langage CodeQL, par exemple python ou java-kotlin")
+    analyze.add_argument("--codeql-language")
     analyze.add_argument("--codeql-build-mode", choices=("none", "autobuild"), default="none")
     analyze.add_argument("--codeql-db-out", type=Path, default=Path("build/codeql-db"))
     analyze.add_argument("--codeql-sarif-out", type=Path, help="Conserver le SARIF CodeQL généré")
-    analyze.add_argument("--codeql-queries", help="Suite ou pack de requêtes CodeQL facultatif")
-    analyze.add_argument("--source-root", type=Path, help="Racine du dépôt pour unifier les chemins des analyseurs")
+    analyze.add_argument("--codeql-queries", help="Pack ou suite CodeQL facultatif")
+    analyze.add_argument("--source-root", type=Path, help="Racine pour normaliser les chemins importés")
+    analyze.add_argument("--timeout", type=int, default=900, help="Délai maximal par commande, en secondes")
     analyze.add_argument("--out", type=Path, default=Path("build/audit"))
-    score = sub.add_parser("evaluate", help="Calculer précision, rappel et F1 sur les cas étiquetés")
-    score.add_argument("--report", type=Path, required=True, help="report.json produit par analyze")
+
+    score = sub.add_parser("evaluate", help="Évaluer un rapport sur la vérité terrain")
+    score.add_argument("--report", type=Path, required=True)
     score.add_argument("--dataset", choices=("benchmark", "juliet"), required=True)
-    score.add_argument("--expected-csv", type=Path, help="CSV expectedresults-*.csv de OWASP Benchmark")
-    score.add_argument("--juliet-root", type=Path, help="Racine du corpus Juliet pour inclure les fichiers sans alerte")
-    score.add_argument("--juliet-mode", choices=("full", "explicit"), default="full",
-                       help="full score les méthodes bad/good et fichiers suffixés; explicit limite le score aux suffixes")
+    score.add_argument("--expected-csv", type=Path)
+    score.add_argument("--juliet-root", type=Path)
+    score.add_argument("--juliet-mode", choices=("full", "explicit"), default="full")
     score.add_argument("--out", type=Path, default=Path("build/evaluation.json"))
+
+    compare = sub.add_parser("compare", help="Comparer Semgrep seul, CodeQL seul et la fusion sur une vérité terrain commune")
+    compare.add_argument("--semgrep-report", type=Path, required=True)
+    compare.add_argument("--codeql-report", type=Path, required=True)
+    compare.add_argument("--fusion-report", type=Path, required=True)
+    compare.add_argument("--dataset", choices=("benchmark", "juliet"), required=True)
+    compare.add_argument("--expected-csv", type=Path)
+    compare.add_argument("--juliet-root", type=Path)
+    compare.add_argument("--juliet-mode", choices=("full", "explicit"), default="full")
+    compare.add_argument("--out", type=Path, default=Path("build/comparison.json"))
+    return parser
+
+
+def main() -> None:
+    parser = _build_parser()
     args = parser.parse_args()
     try:
         if args.command == "demo":
@@ -115,24 +120,76 @@ def main() -> None:
             print(json.dumps(result, indent=2, ensure_ascii=False))
             print(f"Évaluation écrite dans : {args.out.resolve()}")
             return
-        findings: list[Finding] = []
+        if args.command == "compare":
+            reports = [_read_report(args.semgrep_report, "semgrep"),
+                       _read_report(args.codeql_report, "sarif"),
+                       _read_report(args.fusion_report, "fusion")]
+            result = evaluate_comparison(*reports, args.dataset, expected_csv=args.expected_csv,
+                                         juliet_root=args.juliet_root, juliet_mode=args.juliet_mode)
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+            args.out.with_suffix(".md").write_text(comparison_markdown(result), encoding="utf-8")
+            print("Configuration | Cas | TP | FP | TN | FN | Précision | Rappel | F1")
+            for name in ("Semgrep", "CodeQL", "Fusion"):
+                metrics = result["configurations"][name]
+                print(f"{name} | {metrics['cases']} | {metrics['TP']} | {metrics['FP']} | {metrics['TN']} | {metrics['FN']} | {metrics['precision']:.2%} | {metrics['recall']:.2%} | {metrics['f1']:.2%}")
+            print(f"Comparaison JSON écrite dans : {args.out.resolve()}")
+            print(f"Comparaison Markdown écrite dans : {args.out.with_suffix('.md').resolve()}")
+            return
+
         source_root = args.source_root or args.source or args.codeql_source_root
-        if args.semgrep_json: findings += load_findings(args.semgrep_json, "semgrep", source_root)
-        if args.codeql_sarif: findings += load_findings(args.codeql_sarif, "sarif", source_root)
-        if args.source: findings += _run_semgrep(args.source, args.semgrep_config)
-        if args.codeql_db:
-            findings += _analyze_codeql(args.codeql_db, args.codeql_queries, args.codeql_cli, args.codeql_sarif_out, source_root)
-        if args.codeql_source_root:
+        launcher = AnalyzerLauncherAgent(codeql_executable=args.codeql_cli, timeout=args.timeout)
+        findings: list[Finding] = []
+        executions: dict[str, AnalyzerExecution] = {}
+        if args.semgrep_json:
+            imported = launcher.import_semgrep(_read_report(args.semgrep_json, "semgrep"), source_root)
+            executions["Semgrep import"] = imported
+            findings.extend(imported.findings)
+        if args.codeql_sarif:
+            imported = launcher.import_codeql(_read_report(args.codeql_sarif, "sarif"), source_root)
+            executions["CodeQL import"] = imported
+            findings.extend(imported.findings)
+
+        analyzer_failures = False
+        if args.source and args.codeql_source_root and args.source.resolve() == args.codeql_source_root.resolve() and not args.codeql_db:
             if not args.codeql_language:
                 parser.error("--codeql-language est requis avec --codeql-source-root")
-            _create_codeql_database(args.codeql_source_root, args.codeql_db_out, args.codeql_language, args.codeql_build_mode, args.codeql_cli)
-            findings += _analyze_codeql(args.codeql_db_out, args.codeql_queries, args.codeql_cli, args.codeql_sarif_out, args.codeql_source_root)
-        if not (args.semgrep_json or args.codeql_sarif or args.source or args.codeql_db or args.codeql_source_root):
-            parser.error("Fournis au moins une entrée : --semgrep-json, --codeql-sarif, --source ou une option CodeQL")
-        _write_reports(findings, args.out)
+            executions.update(launcher.run_parallel(
+                args.source, semgrep_config=args.semgrep_config, codeql_database=args.codeql_db_out,
+                codeql_language=args.codeql_language, codeql_build_mode=args.codeql_build_mode,
+                codeql_queries=args.codeql_queries, semgrep=True, codeql=True))
+        elif args.source and args.codeql_db:
+            executions.update(launcher.run_parallel_with_database(
+                args.source, args.codeql_db, semgrep_config=args.semgrep_config,
+                codeql_queries=args.codeql_queries, source_root=source_root,
+                codeql_sarif_out=args.codeql_sarif_out))
+        else:
+            if args.source:
+                executions["Semgrep"] = launcher.run_semgrep(args.source, args.semgrep_config)
+            if args.codeql_db:
+                executions["CodeQL"] = launcher.run_codeql_database(
+                    args.codeql_db, args.codeql_queries, args.codeql_sarif_out, source_root)
+            elif args.codeql_source_root:
+                if not args.codeql_language:
+                    parser.error("--codeql-language est requis avec --codeql-source-root")
+                executions["CodeQL"] = launcher.run_codeql_source(
+                    args.codeql_source_root, args.codeql_db_out, args.codeql_language,
+                    args.codeql_build_mode, args.codeql_queries, args.codeql_sarif_out)
+        if not any((args.semgrep_json, args.codeql_sarif, args.source, args.codeql_db, args.codeql_source_root)):
+            parser.error("Fournis une entrée ou une option d'analyseur.")
+        for execution in executions.values():
+            findings.extend(execution.findings)
+            analyzer_failures |= execution.status == "failed"
+        import_failures = any(execution.status == "failed" for name, execution in executions.items()
+                              if "import" in name)
+        failed = _write_reports(findings, args.out, executions)
+        if failed or analyzer_failures or import_failures:
+            raise SystemExit(2)
+    except SystemExit:
+        raise
     except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
 
 
 if __name__ == "__main__":

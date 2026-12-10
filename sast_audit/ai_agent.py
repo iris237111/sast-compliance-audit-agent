@@ -5,6 +5,8 @@ import json
 import os
 import time
 from pathlib import Path, PurePosixPath
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -66,6 +68,7 @@ def _validate_review(value: Any) -> dict[str, Any]:
     evidence = value.get("evidence_level")
     next_steps = value.get("review_steps")
     asvs_note = value.get("asvs_note")
+    remediation = value.get("remediation")
     allowed_evidence = {"low", "medium", "high", "insufficient_context"}
     if not isinstance(summary, str) or not summary.strip():
         raise AIReviewError("La réponse de l'agent ne contient pas de résumé valide.")
@@ -75,11 +78,14 @@ def _validate_review(value: Any) -> dict[str, Any]:
         raise AIReviewError("La liste d'étapes de vérification n'est pas valide.")
     if not isinstance(asvs_note, str):
         raise AIReviewError("La note ASVS renvoyée par l'agent n'est pas valide.")
+    if not isinstance(remediation, str) or not remediation.strip():
+        raise AIReviewError("La recommandation de correction renvoyée par l'agent n'est pas valide.")
     return {
         "summary": summary.strip()[:1600],
         "evidence_level": evidence,
         "review_steps": [step.strip()[:400] for step in next_steps[:6] if step.strip()],
         "asvs_note": asvs_note.strip()[:800],
+        "remediation": remediation.strip()[:1000],
     }
 
 
@@ -100,7 +106,8 @@ def review_finding(verdict: Verdict, *, api_key: str | None = None,
         "Si les métadonnées ne suffisent pas, indique evidence_level='insufficient_context'. "
         "Réponds uniquement en français et en JSON valide avec les clés: summary (string), "
         "evidence_level (low|medium|high|insufficient_context), review_steps (array of short strings), "
-        "asvs_note (string; utilise uniquement les références candidates fournies ou dis qu'une vérification manuelle est nécessaire)."
+        "asvs_note (string; utilise uniquement les références candidates fournies ou dis qu'une vérification manuelle est nécessaire), "
+        "remediation (string; correction générale et prudente, sans inventer de code source)."
     )
     schema = {
         "type": "object",
@@ -109,8 +116,9 @@ def review_finding(verdict: Verdict, *, api_key: str | None = None,
             "evidence_level": {"type": "string", "enum": ["low", "medium", "high", "insufficient_context"]},
             "review_steps": {"type": "array", "items": {"type": "string"}},
             "asvs_note": {"type": "string"},
+            "remediation": {"type": "string"},
         },
-        "required": ["summary", "evidence_level", "review_steps", "asvs_note"],
+        "required": ["summary", "evidence_level", "review_steps", "asvs_note", "remediation"],
     }
     body = {
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -135,12 +143,27 @@ def review_finding(verdict: Verdict, *, api_key: str | None = None,
             break
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
-            if exc.code == 503 and attempt < 2:
-                # Google recommends retry with backoff for temporary overload.
-                time.sleep(1 + attempt * 2)
+            if exc.code in {429, 500, 502, 503, 504} and attempt < 2:
+                # Retry temporary capacity/transient responses; honor Retry-After when usable.
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    delay = min(max(float(retry_after), 0), 20) if retry_after else 1 + attempt * 2
+                except ValueError:
+                    try:
+                        retry_date = parsedate_to_datetime(retry_after)
+                        delay = min(max((retry_date - datetime.now(timezone.utc)).total_seconds(), 0), 20)
+                    except (TypeError, ValueError, OverflowError):
+                        delay = 1 + attempt * 2
+                time.sleep(delay)
                 continue
             if exc.code == 503:
                 raise AIReviewError("Gemini est temporairement surchargé (HTTP 503). Attends un peu puis réessaie.") from None
+            if exc.code == 429:
+                raise AIReviewError("Gemini a signalé une limite de requêtes (HTTP 429). Vérifie les quotas du projet et réessaie plus tard.") from None
+            if exc.code in {500, 502, 504}:
+                raise AIReviewError(f"Gemini rencontre une erreur temporaire (HTTP {exc.code}). Réessaie plus tard.") from None
+            if exc.code in {401, 403}:
+                raise AIReviewError(f"Gemini a refusé l'authentification (HTTP {exc.code}). Vérifie ta clé et les permissions de l'API.") from None
             raise AIReviewError(f"L'API Gemini a refusé la requête (HTTP {exc.code}) : {detail}") from None
         except (URLError, TimeoutError) as exc:
             raise AIReviewError(f"Impossible de joindre l'API Gemini : {exc}") from None

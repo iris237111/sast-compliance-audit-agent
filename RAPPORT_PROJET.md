@@ -11,18 +11,32 @@ Deux analyseurs peuvent signaler le même défaut avec des identifiants et des n
 ## 3. Architecture
 
 ```text
-Semgrep JSON ─┐
-              ├─> Import/normalisation ─> Déduplication ─> Arbitrage déterministe ─> Rapport
-CodeQL SARIF ─┘                                      │
-                                                     └─> Agent IA Gemini (clic explicite, avis seulement)
+Semgrep / CodeQL ─┐
+                  ▼
+          Orchestrateur central
+                  │
+        Lanceur-Analyseurs
+                  │
+        Normalisation commune
+                  ▼
+           Déduplicateur
+                  ▼
+       Évaluateur-Sévérité
+                  ▼
+           Rédacteur-ASVS
+                  ▼
+        Rapports Markdown/JSON
+                  │
+          Revue Gemini facultative
+          (appel explicite; avis seulement)
 ```
 
-Le flux principal utilise quatre composants déterministes :
+Le système utilise quatre agents spécialisés déterministes, coordonnés par `SASTOrchestrator`. L'API `run_source` demande l'exécution parallèle de Semgrep et CodeQL puis alimente chaque étape avec le modèle commun `Finding`. L'API `run` accepte aussi des rapports déjà importés. Chaque résultat d'analyseur contient un statut explicite; une défaillance ne devient jamais un rapport vide de réussite.
 
-- **Lanceur-Analyseurs** : accepte JSON Semgrep, SARIF, peut exécuter Semgrep sur un chemin et CodeQL sur une base préparée.
-- **Déduplicateur** : regroupe d'abord par chemin, ligne et CWE, ou par règle lorsqu'aucun CWE n'est fourni.
-- **Évaluateur-Sévérité** : conserve le niveau le plus élevé afin de ne pas minimiser un signal. La confiance est « élevée » lorsque plusieurs outils sont d'accord, sinon « moyenne ».
-- **Rédacteur-ASVS** : indique des exigences candidates et documente les limites de la correspondance.
+- **Lanceur-Analyseurs** : accepte JSON/SARIF et exécute les outils avec des tableaux d'arguments, sans shell, délai maximal, versions, codes retour et diagnostics bornés.
+- **Déduplicateur** : rapproche les empreintes exactes, puis le chemin normalisé, l'emplacement et CWE; les lignes proches exigent aussi CWE commun et messages suffisamment similaires. Il conserve les preuves, la raison et un identifiant stable.
+- **Évaluateur-Sévérité** : prend le maximum des sévérités normalisées, y compris un score numérique transmis comme chaîne; conserve les valeurs par outil, les désaccords et la justification. La confiance reste distincte et ne représente pas une probabilité.
+- **Rédacteur-ASVS** : consulte un catalogue séparé, versionné 5.0.0, avec mappings candidats CWE-79, CWE-89, CWE-78 et CWE-611; fournit une justification et une piste de remédiation, et demande une revue manuelle en cas d'incertitude.
 
 Ces quatre étapes assurent une référence reproductible. En complément, l'interface propose un **agent IA de triage** : il examine les métadonnées d'un seul constat et fournit un résumé, un niveau de preuve indicatif et des vérifications suggérées. L'agent est explicitement appelé par le bouton de revue, ne reçoit pas le code source, et ne peut pas remplacer le verdict ni réduire la sévérité calculée.
 
@@ -34,17 +48,17 @@ Semgrep fournit un JSON; CodeQL fournit SARIF. Les sorties sont un rapport Markd
 
 ## 5. Règle d'arbitrage
 
-1. Normaliser sévérité, chemin, CWE et emplacement.
-2. Grouper les constats qui correspondent au même chemin, à la même ligne et au même CWE; si le CWE manque, utiliser l'identifiant de règle normalisé.
-3. Retenir la sévérité maximale du groupe.
-4. Augmenter la confiance indicative lorsque plusieurs analyseurs contribuent au groupe.
-5. Conserver les sources et expliquer le choix dans le rapport.
+1. Normaliser sévérité, chemin, CWE, emplacement et empreintes disponibles.
+2. Rapprocher une empreinte identique; sinon même chemin/emplacement avec CWE commun (ou règle normalisée lorsque CWE absent); pour une petite différence de ligne, exiger CWE commun et similitude de message configurée. Chaque paire d'un groupe doit satisfaire une condition de rapprochement.
+3. Retenir la sévérité maximale du groupe et conserver les valeurs originales par outil.
+4. Évaluer séparément le niveau de corroboration en tenant compte des sources distinctes et de la qualité déclarée de leurs résultats.
+5. Conserver chaque preuve, l'identifiant stable, la raison de fusion et tout désaccord dans le rapport.
 
 Cette politique privilégie la prudence : un outil ne peut pas annuler silencieusement un résultat plus sévère d'un autre outil. Une validation humaine reste nécessaire.
 
 ## 6. ASVS
 
-Le projet s'appuie sur OWASP ASVS 5.0.0. Il contient des correspondances explicites pour CWE-89 (injection SQL), CWE-78 (injection de commande) et CWE-611 (XXE). Si aucun mapping explicite n'existe, le rapport le dit au lieu de fabriquer une exigence. Les références sont des pistes de vérification et ne constituent pas une attestation de conformité.
+Le projet s'appuie sur OWASP ASVS 5.0.0. Le catalogue séparé documente CWE-79 → V1.2.1, CWE-89 → V1.2.4, CWE-78 → V1.2.5 et CWE-611 → V1.5.1. Les identifiants et descriptions sont vérifiés dans le [JSON officiel OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json). Ces relations CWE/ASVS sont des candidates contextuelles; elles ne constituent pas une attestation de conformité.
 
 ## 7. Résultats de l'évaluation
 

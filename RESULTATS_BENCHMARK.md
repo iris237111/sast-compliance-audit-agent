@@ -34,14 +34,15 @@ CodeQL a été exécuté sur la même racine de sources, en mode Python sans com
 | Précision | 51,33 % |
 | Rappel | 12,83 % |
 | F1 | 20,53 % |
+| Taux de faux positifs (FP / (FP + TN)) | 7,07 % |
 
 ### Comparaison des outils et fusion
 
-| Configuration | Constats après déduplication | TP | FP | TN | FN | Précision | Rappel | F1 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Semgrep seul | 373 | 58 | 55 | 723 | 394 | 51,33 % | 12,83 % | 20,53 % |
-| CodeQL seul | 319 | 114 | 150 | 628 | 338 | 43,18 % | 25,22 % | 31,84 % |
-| Fusion arbitrée | 647 | 147 | 193 | 585 | 305 | 43,24 % | 32,52 % | 37,12 % |
+| Configuration | Cas | Constats après déduplication | TP | FP | TN | FN | Précision | Rappel | F1 | Taux FP |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Semgrep seul | 1 230 | 373 | 58 | 55 | 723 | 394 | 51,33 % | 12,83 % | 20,53 % | 7,07 % |
+| CodeQL seul | 1 230 | 319 | 114 | 150 | 628 | 338 | 43,18 % | 25,22 % | 31,84 % | 19,28 % |
+| Fusion arbitrée | 1 230 | 647 | 147 | 193 | 585 | 305 | 43,24 % | 32,52 % | 37,12 % | 24,81 % |
 
 La fusion repère **33 cas positifs de plus** que CodeQL seul et améliore le F1 de **31,84 % à 37,12 %**. Elle produit aussi davantage de faux positifs (193 au lieu de 150). Sur les constats par emplacement, 45 groupes contiennent une alerte des deux analyseurs. La fusion augmente surtout le rappel, avec un coût en volume de vérification.
 
@@ -68,6 +69,8 @@ Ces chiffres sont calculés au niveau du cas de benchmark : un cas positif compt
 
 ## Interprétation et limites
 
-Cette mesure ne prouve pas qu'une alerte est exploitable dans une application réelle. Les cas synthétiques du Benchmark ne représentent pas toutes les formes de code et de flux rencontrées dans des projets de production. Il faut examiner les résultats par CWE et comparer la configuration Semgrep seule à la fusion Semgrep + CodeQL quand les résultats CodeQL seront disponibles.
+Cette mesure ne prouve pas qu'une alerte est exploitable dans une application réelle. Les cas synthétiques du Benchmark ne représentent pas toutes les formes de code et de flux rencontrées dans des projets de production. Les résultats ont été recalculés avec l'évaluateur de cas dédupliqués et comparés sur les mêmes 1 230 identifiants de la vérité terrain. La fusion améliore le rappel et le F1 sur cette exécution, avec davantage de faux positifs.
+
+La commande `sast-audit compare` produit un résumé reproductible en JSON et Markdown, incluant les matrices de confusion, le taux de faux positifs, les résultats par CWE et les deltas de fusion.
 
 Les rapports détaillés sont dans `build/benchmark-semgrep/`, `build/benchmark-codeql/` et `build/benchmark-fusion/`; chaque dossier contient le rapport humain et les métriques JSON.

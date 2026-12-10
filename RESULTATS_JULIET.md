@@ -25,11 +25,11 @@ python -m sast_audit.cli evaluate --report build/juliet-fusion/report.json --dat
 
 ## Mesures
 
-| Configuration | Cas évalués | TP | FP | TN | FN | Précision | Rappel | F1 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Semgrep | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % |
-| CodeQL | 766 | 0 | 0 | 16 | 750 | 0 % | 0 % | 0 % |
-| Fusion | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % |
+| Configuration | Cas évalués | TP | FP | TN | FN | Précision | Rappel | F1 | Taux FP |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Semgrep | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
+| CodeQL | 766 | 0 | 0 | 16 | 750 | 0 % | 0 % | 0 % | 0 % |
+| Fusion | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
 
 Les vrais positifs Semgrep de ce sous-ensemble sont concentrés sur CWE-89 (60 cas) et CWE-90 (12 cas). CodeQL a signalé certaines faiblesses présentes dans les mêmes fichiers, mais avec un CWE différent de la faiblesse attendue du cas; le score strict CWE ne les compte donc pas comme détection de ce cas.
 
@@ -37,11 +37,11 @@ Les vrais positifs Semgrep de ce sous-ensemble sont concentrés sur CWE-89 (60 c
 
 L'évaluateur a été étendu au mode par défaut `full`, qui sait aussi inventorier les méthodes `bad()`/`bad1()`/`good*()` et comparer l'alerte à la ligne et au CWE de la méthode. Le mode a été relancé sur les **mêmes 766 fichiers déjà analysés**. Les scores restent donc ceux du sous-ensemble et ne constituent pas une nouvelle analyse de l'ensemble Juliet.
 
-| Configuration | Unités | TP | FP | TN | FN | Précision | Rappel | F1 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Semgrep | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % |
-| CodeQL | 766 | 0 | 0 | 16 | 750 | 0 % | 0 % | 0 % |
-| Fusion | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % |
+| Configuration | Unités | TP | FP | TN | FN | Précision | Rappel | F1 | Taux FP |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Semgrep | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
+| CodeQL | 766 | 0 | 0 | 16 | 750 | 0 % | 0 % | 0 % | 0 % |
+| Fusion | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
 
 Les sorties de cette exécution du mode `full` sont dans `build/juliet-semgrep/evaluation-full-mode.json`, `build/juliet-codeql/evaluation-full-mode.json` et `build/juliet-fusion/evaluation-full-mode.json`. Le corpus complet contient 46 793 fichiers Java dans l'installation locale; son analyse complète par les deux outils n'a pas été effectuée ici.
 

@@ -2,7 +2,7 @@
 
 ## Présentation en 90 secondes
 
-« Mon projet orchestre Semgrep et CodeQL pour consolider leurs alertes SAST. Chaque outil émet des résultats dans un format différent; le lanceur les normalise, le déduplicateur regroupe les alertes au même emplacement avec un CWE commun, l'évaluateur conserve la sévérité la plus haute et le rédacteur produit un rapport Markdown/JSON avec des exigences OWASP ASVS candidates. Les décisions sont déterministes et expliquées dans le rapport; une alerte reste à confirmer par un analyste.
+« Mon projet est coordonné par un orchestrateur Python qui enchaîne quatre agents spécialisés déterministes. Le Lanceur-Analyseurs exécute Semgrep et CodeQL en parallèle ou importe leurs rapports; le Déduplicateur rapproche prudemment les constats avec empreintes, chemins, CWE et lignes; l'Évaluateur-Sévérité conserve le niveau maximal et trace les désaccords; le Rédacteur-ASVS ajoute des exigences candidates versionnées. Les sorties Markdown et JSON gardent les preuves, versions et erreurs d'exécution. Une alerte reste à confirmer par un analyste.
 
 J'ai évalué les outils sur OWASP Benchmark Python. La fusion obtient un F1 de 37,12 %, contre 31,84 % pour CodeQL seul et 20,53 % pour Semgrep seul. Elle augmente le rappel à 32,52 %, avec 193 faux positifs : elle capte plus de cas, mais demande davantage de triage. Sur un sous-ensemble explicitement étiqueté de Juliet Java, Semgrep a détecté 82 cas positifs sur 750 et CodeQL n'a pas produit d'alerte avec le CWE attendu dans cette sélection. Cette mesure Juliet est limitée aux fichiers `_bad`/`_good`, pas à toute la suite.
 
@@ -26,7 +26,7 @@ Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à l
 
 **Pourquoi fusionner les analyseurs ?** Ils ont des règles et des forces différentes. Sur Benchmark, la fusion a trouvé 33 cas positifs supplémentaires par rapport à CodeQL, mais elle a aussi ajouté des faux positifs.
 
-**Que signifie “confiance élevée” ?** Plusieurs outils ont signalé le même emplacement et un CWE commun. Ce n'est pas une probabilité statistique ni une preuve que la faille est exploitable.
+**Que signifie “confiance élevée” ?** C'est un indicateur de qualité du rapprochement, pas une probabilité. Un même emplacement seul n'établit pas l'indépendance des outils; le rapport distingue les sources, empreintes et limites de corroboration.
 
 **Où se trouve la partie IA ?** Les quatre étapes d'arbitrage de base sont déterministes pour garder un résultat stable. Un cinquième agent utilise le modèle Gemini 3.8 Flash via l'API Gemini pour commenter un constat choisi et proposer une liste de vérifications. Il ne remplace pas les règles ni l'analyste.
 
@@ -36,6 +36,10 @@ Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à l
 
 **Pourquoi CodeQL a-t-il un score nul sur le sous-ensemble Juliet ?** Le score exige une correspondance entre le CWE attendu du fichier et le CWE du résultat. CodeQL a émis des alertes sur certains fichiers, mais elles concernaient d'autres CWE que ceux ciblés par ces cas.
 
-**Le rapport prouve-t-il une conformité ASVS ?** Non. Il propose trois correspondances explicites (CWE-89, CWE-78, CWE-611); toutes les autres nécessitent une vérification humaine. La conformité requiert une évaluation plus large que SAST.
+**Le rapport prouve-t-il une conformité ASVS ?** Non. Il propose des références candidates (CWE-79, CWE-89, CWE-78, CWE-611) et explique les correspondances; elles demandent une validation humaine. La conformité requiert une évaluation plus large que SAST.
+
+**Pourquoi la fusion augmente-t-elle aussi les faux positifs ?** Elle ajoute des constats trouvés par l'un ou l'autre analyseur. Sur cette exécution Benchmark, le rappel passe de 25,22 % pour CodeQL à 32,52 % en fusion, mais les faux positifs passent de 150 à 193. La valeur de la fusion dépend du coût du triage.
+
+**Que se passe-t-il si un outil échoue ?** Son statut, code de sortie et diagnostic sont présents dans le rapport. L'échec ne devient pas un score sans vulnérabilité et le CLI retourne un code d'erreur.
 
 **Pourquoi Juliet n'est-il pas évalué en entier ?** Le prototype sait maintenant inventorier `bad()`/`good*()` dans un même fichier et comparer les alertes à leur ligne et CWE. Les analyses réalisées ici restent limitées au sous-ensemble explicitement étiqueté; scanner puis scorer toute la suite prendrait davantage de temps et devrait être présenté séparément.

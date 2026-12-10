@@ -11,9 +11,15 @@ dependencies = []
 
 [project.optional-dependencies]
 ui = ["streamlit>=1.50"]
+test = ["pytest>=8.0"]
 
 [project.scripts]
 sast-audit = "sast_audit.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["sast_audit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
