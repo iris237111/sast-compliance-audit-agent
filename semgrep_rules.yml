@@ -1,0 +1,21 @@
+rules:
+  - id: demo.python.sql-string-concatenation
+    message: "Requête SQL construite par concaténation ; vérifier une entrée non fiable."
+    severity: ERROR
+    languages: [python]
+    pattern: $CURSOR.execute($QUERY + $VALUE)
+    metadata:
+      cwe: ["CWE-89"]
+      confidence: MEDIUM
+      category: security
+      technology: [python]
+  - id: demo.python.subprocess-shell-true
+    message: "Appel subprocess avec shell=True ; vérifier si la commande contient une entrée non fiable."
+    severity: WARNING
+    languages: [python]
+    pattern: subprocess.run($COMMAND, ..., shell=True, ...)
+    metadata:
+      cwe: ["CWE-78"]
+      confidence: MEDIUM
+      category: security
+      technology: [python]

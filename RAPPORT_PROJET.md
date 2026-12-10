@@ -1,0 +1,85 @@
+# Rapport de projet — Agent de conformité et d'audit SAST orchestré
+
+## 1. Résumé
+
+Ce projet construit un orchestrateur pédagogique qui rassemble les alertes de plusieurs analyseurs statiques (Semgrep et CodeQL), les ramène à un format commun, regroupe les doublons, arbitre la sévérité et produit un rapport lisible assorti de références candidates à OWASP ASVS. Une revue par agent IA via Gemini est disponible à la demande pour expliquer un constat. Le prototype inclut une commande de démonstration et un mécanisme de score sur des résultats étiquetés.
+
+## 2. Problème et objectif
+
+Deux analyseurs peuvent signaler le même défaut avec des identifiants et des niveaux différents. Les équipes ont alors besoin d'un résumé cohérent, traçable et assez prudent pour ne pas confondre une alerte statique avec une vulnérabilité confirmée. L'objectif est de rendre l'arbitrage explicite et reproductible.
+
+## 3. Architecture
+
+```text
+Semgrep JSON ─┐
+              ├─> Import/normalisation ─> Déduplication ─> Arbitrage déterministe ─> Rapport
+CodeQL SARIF ─┘                                      │
+                                                     └─> Agent IA Gemini (clic explicite, avis seulement)
+```
+
+Le flux principal utilise quatre composants déterministes :
+
+- **Lanceur-Analyseurs** : accepte JSON Semgrep, SARIF, peut exécuter Semgrep sur un chemin et CodeQL sur une base préparée.
+- **Déduplicateur** : regroupe d'abord par chemin, ligne et CWE, ou par règle lorsqu'aucun CWE n'est fourni.
+- **Évaluateur-Sévérité** : conserve le niveau le plus élevé afin de ne pas minimiser un signal. La confiance est « élevée » lorsque plusieurs outils sont d'accord, sinon « moyenne ».
+- **Rédacteur-ASVS** : indique des exigences candidates et documente les limites de la correspondance.
+
+Ces quatre étapes assurent une référence reproductible. En complément, l'interface propose un **agent IA de triage** : il examine les métadonnées d'un seul constat et fournit un résumé, un niveau de preuve indicatif et des vérifications suggérées. L'agent est explicitement appelé par le bouton de revue, ne reçoit pas le code source, et ne peut pas remplacer le verdict ni réduire la sévérité calculée.
+
+Le modèle par défaut est `gemini-3.8-flash` via l'API Gemini. La clé est lue depuis `GEMINI_API_KEY` dans l'environnement ou le fichier local `.env` (ignoré par Git); elle n'est pas enregistrée dans le dépôt. L'appel requiert une connexion Internet et une clé Google AI Studio. Les limites d'usage et tarifs éventuels dépendent du compte et des conditions en vigueur.
+
+## 4. Formats d'entrée et sorties
+
+Semgrep fournit un JSON; CodeQL fournit SARIF. Les sorties sont un rapport Markdown pour la lecture et un rapport JSON pour l'évaluation ou l'intégration à un autre système. Chaque alerte conserve outil, identifiant de règle, message, chemin, ligne, CWE disponible et niveau de confiance.
+
+## 5. Règle d'arbitrage
+
+1. Normaliser sévérité, chemin, CWE et emplacement.
+2. Grouper les constats qui correspondent au même chemin, à la même ligne et au même CWE; si le CWE manque, utiliser l'identifiant de règle normalisé.
+3. Retenir la sévérité maximale du groupe.
+4. Augmenter la confiance indicative lorsque plusieurs analyseurs contribuent au groupe.
+5. Conserver les sources et expliquer le choix dans le rapport.
+
+Cette politique privilégie la prudence : un outil ne peut pas annuler silencieusement un résultat plus sévère d'un autre outil. Une validation humaine reste nécessaire.
+
+## 6. ASVS
+
+Le projet s'appuie sur OWASP ASVS 5.0.0. Il contient des correspondances explicites pour CWE-89 (injection SQL), CWE-78 (injection de commande) et CWE-611 (XXE). Si aucun mapping explicite n'existe, le rapport le dit au lieu de fabriquer une exigence. Les références sont des pistes de vérification et ne constituent pas une attestation de conformité.
+
+## 7. Résultats de l'évaluation
+
+Une exécution réelle a été réalisée sur OWASP Benchmark Python avec Semgrep seul, CodeQL seul et la fusion. Semgrep a analysé 1 230 cas et émis 409 alertes brutes; après regroupement, le score fusionné est TP=147, FP=193, TN=585, FN=305, précision=43,24 %, rappel=32,52 % et F1=37,12 %. Le détail de comparaison, les versions et les limites sont dans [RESULTATS_BENCHMARK.md](RESULTATS_BENCHMARK.md).
+
+Sur Juliet Java 1.3, Semgrep et CodeQL ont été exécutés sur un sous-ensemble de 766 fichiers nommés explicitement `_bad`/`_good`. Le rapport de résultats précise que ces mesures ne représentent pas le corpus complet. L'évaluateur Juliet a depuis été étendu pour reconnaître les méthodes `bad()` et `good*()` dans les fichiers à variantes mélangées, en plus des fichiers explicitement suffixés. Le périmètre effectivement analysé reste toutefois le sous-ensemble scanné; voir [RESULTATS_JULIET.md](RESULTATS_JULIET.md).
+
+### OWASP Benchmark
+
+Le Benchmark fournit des cas positifs et négatifs et un fichier CSV qui associe chaque cas à son CWE et à sa vérité terrain. Le prototype compare les alertes aux cas par identifiant `BenchmarkTest...` et CWE, puis calcule TP, FP, TN, FN, précision, rappel et F1.
+
+### Juliet Test Suite
+
+Juliet organise des cas autour de CWE et distingue des variantes vulnérables (`bad()`, `bad1()` ou fichiers `_bad`) et de contrôle (`good*()` ou fichiers `_good`). Avec `--juliet-root`, l'évaluateur par défaut repère les méthodes, limite les alertes à leurs lignes, et inclut les unités sans constat. Les dossiers générés `antbuild` sont exclus. Les métriques publiées doivent toujours être lues avec le périmètre réellement passé aux analyseurs.
+
+### Commandes reproductibles
+
+```powershell
+python -m sast_audit.cli demo --out build/demo
+python -m sast_audit.cli analyze --semgrep-json semgrep.json --codeql-sarif codeql.sarif --out build/audit
+python -m sast_audit.cli evaluate --report build/audit/report.json --dataset benchmark --expected-csv expectedresults-1.2.csv
+python -m sast_audit.cli evaluate --report build/juliet/report.json --dataset juliet --juliet-root chemin/vers/Juliet
+```
+
+Pour comparer honnêtement les outils, garder constants les versions des outils, les règles, le corpus et les options, puis rapporter séparément les mesures par CWE et par outil avant fusion.
+
+## 8. Limites et menaces à la validité
+
+- Une alerte peut être fausse ou manquer une vulnérabilité réelle.
+- Les règles de déduplication peuvent fusionner à tort deux constats proches ou séparer deux alertes identiques dont les positions diffèrent.
+- L'évaluation au niveau du fichier/cas est plus grossière qu'une validation du flux source-vers-sink.
+- Le nombre de cas effectivement scorés dépend du corpus et des chemins contenus dans SARIF/JSON.
+- Les résultats de benchmarks synthétiques ne prédisent pas directement la performance sur un grand logiciel réel.
+- Un résultat vide ne signifie ni absence de risque ni conformité ASVS.
+
+## 9. Conclusion
+
+Le prototype réalise le flux principal demandé : import/exécution d'analyseurs, normalisation, déduplication, arbitrage explicable, références ASVS prudentes, rapports et évaluation indicative sur les corpus. Il propose le mode CLI et une interface graphique Streamlit facultative pour charger des rapports, parcourir les constats et télécharger les sorties. L'étape de démonstration académique consiste à exécuter les outils sur une version donnée des benchmarks et à compléter ce rapport avec les mesures observées, l'environnement et les exemples de faux positifs/faux négatifs.

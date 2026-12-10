@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+build/
+juliet-labelled/
+data/OWASPBenchmark/
+data/OWASPBenchmarkPython/
+data/Juliet/
+data/JulietJava/
+data/codeql/
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
