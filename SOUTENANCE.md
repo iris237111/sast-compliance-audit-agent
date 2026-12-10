@@ -28,7 +28,7 @@ Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à l
 
 **Pourquoi fusionner les analyseurs ?** Ils ont des règles et des forces différentes. Sur Benchmark, la fusion a trouvé 33 cas positifs supplémentaires par rapport à CodeQL, mais elle a aussi ajouté des faux positifs.
 
-**Que signifie “confiance élevée” ?** C'est un indicateur de corroboration selon des critères explicites (outils distincts, CWE concordants, empreinte commune et preuves suffisantes), pas une probabilité ni une preuve d'exploitabilité. Toute alerte reste à confirmer par une personne.
+**Que signifie “confiance élevée” ?** C'est un indicateur exigeant : plusieurs outils, sévérité et CWE concordants, empreinte partagée et traces source/sink disponibles. Un désaccord de sévérité la plafonne à MEDIUM; des preuves manquantes, CWE incompatibles ou confiance source faible/inconnue peuvent la faire passer à LOW. Ce n'est pas une probabilité ni une preuve d'exploitabilité; toute alerte reste à confirmer par une personne.
 
 **Où se trouve la partie IA ?** Les quatre étapes d'arbitrage de base sont déterministes pour garder un résultat stable. Un cinquième agent utilise le modèle Gemini 3.8 Flash via l'API Gemini pour commenter un constat choisi et proposer une liste de vérifications. Il ne remplace pas les règles ni l'analyste.
 

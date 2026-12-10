@@ -81,6 +81,8 @@ Semgrep s'installe dans `.venv` avec `python -m pip install semgrep`. Pour CodeQ
 
 Les résultats réels sur OWASP Benchmark Python et le sous-ensemble explicitement étiqueté de Juliet Java 1.3 sont documentés dans [RESULTATS_BENCHMARK.md](RESULTATS_BENCHMARK.md) et [RESULTATS_JULIET.md](RESULTATS_JULIET.md). Les sorties brutes et rapports générés restent dans `build/` (ignoré par Git).
 
+Pour comprendre et reproduire le flux d'import, fusion et scoring sur deux cas jouets, voir [l'exemple de mini-évaluation](examples/reproducible-evaluation/README.md). Ses résultats sont explicitement marqués comme fixtures simulées et ne sont pas des mesures OWASP Benchmark ou Juliet.
+
 Analyse les corpus avec les outils disponibles, puis score le rapport :
 
 ```powershell
@@ -124,8 +126,8 @@ Sources / rapports JSON-SARIF
 
 1. **Lanceur-Analyseurs** — importe Semgrep JSON / CodeQL SARIF, ou lance les deux outils en parallèle. Capture statut, code de sortie, durée, version et erreurs; un échec n'est jamais rendu comme une analyse vide réussie.
 2. **Déduplicateur** — identifiant stable; utilise les empreintes identiques, puis fichier/emplacement/CWE, et seulement en proximité configurable une similarité de message. Il conserve les preuves et la raison de chaque fusion. Quand Semgrep ou SARIF fournit un flux, les points source et sink sont conservés; des flux incompatibles, conflits CWE au même emplacement et rapprochements de similarité limites sont signalés sans fusion automatique.
-3. **Évaluateur-Sévérité** — normalise labels et scores CVSS texte ou numérique; conserve la sévérité maximale et expose les verdicts sources, la qualité des preuves, les désaccords sévérité/CWE et une confiance séparée. Une confiance élevée signifie une corroboration forte selon les règles documentées, jamais une probabilité ni une preuve d'exploitabilité. Toute alerte reste à examiner manuellement.
-4. **Rédacteur-ASVS déterministe** — propose des mappings vérifiés pour CWE-22, CWE-78, CWE-79, CWE-89, CWE-307, CWE-502, CWE-521, CWE-611 et CWE-918. Les candidats directs et contextuels sont distingués; crypto faible générique et authentification générique restent à examiner manuellement faute d'équivalent direct vérifié.
+3. **Évaluateur-Sévérité** — normalise labels et scores CVSS texte ou numérique; conserve la sévérité maximale et expose les verdicts sources, la qualité des preuves, les désaccords sévérité/CWE et une confiance séparée. Un désaccord de sévérité plafonne la confiance à MEDIUM; les éléments incomplets, CWE incompatibles ou confiance source faible/inconnue la réduisent à LOW. HIGH requiert des sévérités et CWE concordants, des empreintes partagées et des traces source/sink complètes de plusieurs outils. Cela n'est ni une probabilité ni une preuve d'exploitabilité. Toute alerte reste à examiner manuellement.
+4. **Rédacteur-ASVS déterministe** — propose des mappings vérifiés pour CWE-22, CWE-78, CWE-79, CWE-89, CWE-90, CWE-307, CWE-643, CWE-502, CWE-521, CWE-611, CWE-918 et CWE-1336. Les candidats directs et contextuels sont distingués; crypto faible générique et authentification générique restent à examiner manuellement faute d'équivalent direct vérifié.
 
 5. **Agent IA de triage (optionnel)** — sur demande explicite dans l'interface, envoie les métadonnées d'un constat à l'API Gemini, demande un avis structuré en français et propose des vérifications à faire. Il n'a pas accès au code source, ne change ni le verdict ni la sévérité, et son avis doit être vérifié par une personne.
 

@@ -1,4 +1,4 @@
-from sast_audit.core import Finding, deduplicate_findings, evaluate_severity, parse_sarif, parse_semgrep
+from sast_audit.core import Finding, FindingGroup, deduplicate_findings, evaluate_severity, parse_sarif, parse_semgrep
 
 
 def _finding(tool="Semgrep", *, source=None, sink=None, **kwargs):
@@ -52,13 +52,78 @@ def test_high_severity_is_never_lowered_when_evidence_is_incomplete():
 
 
 def test_agreement_is_reported_separately_from_severity_and_requires_human_review():
-    left = _finding(fingerprint="shared", fingerprints={"scanner": "shared"})
-    right = _finding("CodeQL", fingerprint="shared", fingerprints={"scanner": "shared"})
+    flow_source = [{"path": "src/input.py", "line": 2}]
+    flow_sink = [{"path": "src/db.py", "line": 20}]
+    left = _finding(fingerprint="shared", fingerprints={"scanner": "shared"},
+                    confidence="HIGH", source=flow_source, sink=flow_sink)
+    right = _finding("CodeQL", fingerprint="shared", fingerprints={"scanner": "shared"},
+                     confidence="HIGH", source=flow_source, sink=flow_sink)
     verdict = evaluate_severity(deduplicate_findings([left, right])[0])
     assert verdict.scanner_agreement == {"severity": "agreement", "cwe": "agreement"}
     assert verdict.confidence == "HIGH"
     assert "pas preuve d'exploitabilité" in verdict.confidence_rationale
     assert verdict.manual_review_recommended
+
+
+def test_high_vs_medium_severity_reduces_confidence_and_keeps_highest_severity():
+    left = _finding(severity="HIGH", confidence="HIGH", fingerprint="same")
+    right = _finding("CodeQL", severity="MEDIUM", confidence="HIGH", fingerprint="same")
+    verdict = evaluate_severity(deduplicate_findings([left, right])[0])
+    assert verdict.severity == "HIGH"
+    assert verdict.confidence == "MEDIUM"
+    assert verdict.scanner_agreement["severity"] == "disagreement"
+    assert "niveau maximal reste retenu" in verdict.confidence_rationale
+    assert {item["severity"] for item in verdict.original_verdicts} == {"HIGH", "MEDIUM"}
+    assert verdict.manual_review_recommended
+
+
+def test_critical_vs_low_severity_reduces_confidence_without_lowering_verdict():
+    left = _finding(severity="CRITICAL", confidence="HIGH", fingerprint="same")
+    right = _finding("CodeQL", severity="LOW", confidence="HIGH", fingerprint="same")
+    verdict = evaluate_severity(deduplicate_findings([left, right])[0])
+    assert verdict.severity == "CRITICAL"
+    assert verdict.confidence == "MEDIUM"
+    assert verdict.scanner_agreement["severity"] == "disagreement"
+    assert verdict.manual_review_recommended
+
+
+def test_same_severity_with_conflicting_cwes_has_low_confidence():
+    left = _finding(severity="HIGH", cwes=["CWE-89"], fingerprint="same")
+    right = _finding("CodeQL", severity="HIGH", cwes=["CWE-78"], fingerprint="same")
+    verdict = evaluate_severity(FindingGroup("test-group", [left, right], ["shared fingerprint"]))
+    assert verdict.severity == "HIGH"
+    assert verdict.confidence == "LOW"
+    assert verdict.scanner_agreement == {"severity": "agreement", "cwe": "disagreement"}
+    assert verdict.manual_review_recommended
+
+
+def test_one_scanner_low_confidence_caps_final_confidence():
+    left = _finding(severity="HIGH", confidence="HIGH", fingerprint="same")
+    right = _finding("CodeQL", severity="HIGH", confidence="LOW", fingerprint="same")
+    verdict = evaluate_severity(deduplicate_findings([left, right])[0])
+    assert verdict.severity == "HIGH"
+    assert verdict.confidence == "LOW"
+    assert verdict.manual_review_recommended
+
+
+def test_missing_evidence_preserves_maximum_severity_and_reduces_confidence():
+    left = _finding(severity="CRITICAL", confidence="HIGH", fingerprint="same",
+                    rule_id="unknown", message="", path="unknown", line=0)
+    right = _finding("CodeQL", severity="HIGH", confidence="HIGH", fingerprint="same")
+    verdict = evaluate_severity(FindingGroup("test-group", [left, right], ["shared fingerprint"]))
+    assert verdict.severity == "CRITICAL"
+    assert verdict.confidence == "LOW"
+    assert verdict.evidence_quality == "incomplete"
+    assert verdict.manual_review_recommended
+
+
+def test_shared_fingerprint_does_not_hide_severity_conflict():
+    left = _finding(severity="HIGH", confidence="HIGH", fingerprint="same")
+    right = _finding("CodeQL", severity="MEDIUM", confidence="HIGH", fingerprint="same")
+    verdict = evaluate_severity(deduplicate_findings([left, right])[0])
+    assert verdict.severity == "HIGH"
+    assert verdict.confidence != "HIGH"
+    assert "ne s'accordent pas sur la sévérité" in verdict.confidence_rationale
 
 
 def test_source_sink_conflicts_prevent_merge_even_with_same_fingerprint():

@@ -88,6 +88,24 @@ ASVS_MAPPINGS: dict[str, ASVSMapping] = {
         "Exiger au moins 8 caractères et privilégier 15, en permettant les mots de passe longs et les gestionnaires de mots de passe.",
         "contextual_candidate",
     ),
+    "CWE-90": ASVSMapping(
+        "CWE-90", "V1.2.6", "Prévention des injections LDAP",
+        "Verify that the application protects against LDAP injection vulnerabilities, or that specific security controls to prevent LDAP injection have been implemented.",
+        "Candidat direct: cette exigence nomme les vulnérabilités d'injection LDAP; confirmer qu'une donnée non fiable influence bien une requête LDAP.",
+        "Construire les filtres LDAP avec les API de requête sûres et encoder les valeurs selon la syntaxe LDAP.",
+    ),
+    "CWE-643": ASVSMapping(
+        "CWE-643", "V1.2.7", "Prévention des injections XPath",
+        "Verify that the application is protected against XPath injection attacks by using query parameterization or precompiled queries.",
+        "Candidat direct: l'exigence ASVS porte explicitement sur XPath injection; vérifier que le constat concerne une requête XPath dynamique.",
+        "Utiliser des expressions XPath précompilées ou paramétrées; ne pas concaténer des valeurs non fiables dans l'expression.",
+    ),
+    "CWE-1336": ASVSMapping(
+        "CWE-1336", "V1.3.7", "Prévention des injections de modèles",
+        "Verify that the application protects against template injection attacks by not allowing templates to be built based on untrusted input. Where there is no alternative, any untrusted input being included dynamically during template creation must be sanitized or strictly validated.",
+        "Candidat direct: l'exigence traite les attaques d'injection dans un moteur de modèles; confirmer la technologie et que l'entrée contrôle la construction du modèle.",
+        "Ne pas construire de modèle depuis une entrée non fiable; sinon appliquer une validation stricte ou un assainissement adapté au moteur.",
+    ),
 }
 
 

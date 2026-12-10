@@ -43,6 +43,14 @@ def test_report_keeps_import_operation_and_stage_summaries_consistent():
     assert "opération import" in result.markdown
     assert "Lanceur-Analyseurs" in result.markdown
     assert "éléments fusionnés : **0**" in result.markdown
+    finding_report = result.report["findings"][0]
+    assert finding_report["confidence"] == "MEDIUM"
+    assert finding_report["evidence_quality"] == "adequate"
+    assert finding_report["scanner_agreement"]["severity"] == "single_source"
+    mapping = finding_report["asvs_mappings"][0]
+    assert mapping["reference"].replace(".", r"\.") in result.markdown
+    assert "requêtes SQL et autres requêtes de données" in result.markdown
+    assert "Revue manuelle recommandée :** oui" in result.markdown
 
 
 def test_run_source_connects_launcher_to_all_downstream_agents(monkeypatch, tmp_path):
@@ -59,4 +67,8 @@ def test_run_source_connects_launcher_to_all_downstream_agents(monkeypatch, tmp_
                                            codeql_language="python")
     assert len(result.verdicts) == 1
     assert result.report["execution"]["CodeQL"]["status"] == "failed"
+    assert result.report["execution"]["Semgrep"]["status"] == "success"
+    assert result.stages[0].status == "partial"
     assert "simulated failure" in result.markdown
+    assert "opération scan; statut failed" in result.markdown
+    assert "opération scan; statut success" in result.markdown

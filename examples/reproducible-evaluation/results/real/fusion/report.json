@@ -1,0 +1,277 @@
+{
+  "project": "SAST orchestré",
+  "asvs_version": "5.0.0",
+  "findings": [
+    {
+      "finding": {
+        "tool": "Semgrep",
+        "rule_id": "mini.python.sql-string-concatenation",
+        "message": "SQL query uses concatenated input; validate data flow manually.",
+        "severity": "HIGH",
+        "path": "dataset/BenchmarkTest00001.py",
+        "line": 2,
+        "cwes": [
+          "CWE-89"
+        ],
+        "confidence": "HIGH",
+        "fingerprint": "requires login",
+        "asvs_candidates": [
+          "OWASP ASVS v5.0.0-V1.2.4 — Prévention des injections dans les requêtes (candidat direct à vérifier)"
+        ],
+        "end_line": 2,
+        "fingerprints": {
+          "semgrep": "requires login"
+        },
+        "raw_evidence": {
+          "check_id": "mini.python.sql-string-concatenation",
+          "path": "dataset\\BenchmarkTest00001.py",
+          "start": {
+            "line": 2,
+            "col": 12,
+            "offset": 48
+          },
+          "end": {
+            "line": 2,
+            "col": 85,
+            "offset": 121
+          },
+          "message": "SQL query uses concatenated input; validate data flow manually.",
+          "severity": "ERROR",
+          "metadata": {
+            "cwe": [
+              "CWE-89"
+            ],
+            "confidence": "HIGH",
+            "category": "security"
+          },
+          "fingerprint": "requires login",
+          "dataflow_trace": null
+        },
+        "source_locations": [],
+        "sink_locations": []
+      },
+      "sources": [
+        "Semgrep"
+      ],
+      "severity": "HIGH",
+      "confidence": "MEDIUM",
+      "decision": "À examiner",
+      "rationale": "Sévérité maximale conservée (HIGH); verdicts sources: sévérités={'Semgrep': ['HIGH']}, CWE={'Semgrep': ['CWE-89']}. Accord sévérité=single_source, CWE=single_source. Qualité des preuves=adequate: Règle, message, emplacement et CWE présents; source/sink non tous disponibles. Règle de fusion: Aucun autre constat associé; constat conservé séparément..",
+      "dedup_id": "sast-73de11d229f9f2f7",
+      "dedup_reason": "Aucun autre constat associé; constat conservé séparément.",
+      "original_severities": {
+        "Semgrep": [
+          "HIGH"
+        ]
+      },
+      "unresolved_disagreement": false,
+      "confidence_rationale": "Un outil fournit une confiance déclarée et des éléments suffisants; une corroboration indépendante manque.",
+      "evidence": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "mini.python.sql-string-concatenation",
+          "message": "SQL query uses concatenated input; validate data flow manually.",
+          "severity": "HIGH",
+          "path": "dataset/BenchmarkTest00001.py",
+          "line": 2,
+          "cwes": [
+            "CWE-89"
+          ],
+          "confidence": "HIGH",
+          "fingerprint": "requires login",
+          "asvs_candidates": [],
+          "end_line": 2,
+          "fingerprints": {
+            "semgrep": "requires login"
+          },
+          "raw_evidence": {
+            "check_id": "mini.python.sql-string-concatenation",
+            "path": "dataset\\BenchmarkTest00001.py",
+            "start": {
+              "line": 2,
+              "col": 12,
+              "offset": 48
+            },
+            "end": {
+              "line": 2,
+              "col": 85,
+              "offset": 121
+            },
+            "message": "SQL query uses concatenated input; validate data flow manually.",
+            "severity": "ERROR",
+            "metadata": {
+              "cwe": [
+                "CWE-89"
+              ],
+              "confidence": "HIGH",
+              "category": "security"
+            },
+            "fingerprint": "requires login",
+            "dataflow_trace": null
+          },
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "asvs_mappings": [
+        {
+          "cwe": "CWE-89",
+          "requirement": "V1.2.4",
+          "title": "Prévention des injections dans les requêtes",
+          "official_description": "Verify that data selection or database queries (e.g., SQL, HQL, NoSQL, Cypher) use parameterized queries, ORMs, entity frameworks, or are otherwise protected from SQL Injection and other database injection attacks. This is also relevant when writing stored procedures.",
+          "explanation": "L'exigence traite explicitement les requêtes SQL et autres requêtes de données.",
+          "remediation": "Utiliser des requêtes paramétrées ou un ORM et séparer les données de la structure de la requête.",
+          "mapping_type": "direct_candidate",
+          "version": "5.0.0",
+          "reference": "v5.0.0-V1.2.4",
+          "source": "https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json"
+        }
+      ],
+      "remediation": [
+        "Utiliser des requêtes paramétrées ou un ORM et séparer les données de la structure de la requête."
+      ],
+      "scanner_agreement": {
+        "severity": "single_source",
+        "cwe": "single_source"
+      },
+      "original_confidences": {
+        "Semgrep": [
+          "HIGH"
+        ]
+      },
+      "evidence_quality": "adequate",
+      "evidence_quality_explanation": "Règle, message, emplacement et CWE présents; source/sink non tous disponibles.",
+      "manual_review_recommended": true,
+      "manual_review_reasons": [
+        "Sévérité élevée conservée sans abaissement automatique.",
+        "Une alerte SAST n'est pas une preuve d'exploitabilité; validation humaine requise."
+      ],
+      "original_verdicts": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "mini.python.sql-string-concatenation",
+          "severity": "HIGH",
+          "confidence": "HIGH",
+          "cwes": [
+            "CWE-89"
+          ],
+          "path": "dataset/BenchmarkTest00001.py",
+          "line": 2,
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "potential_duplicates": []
+    }
+  ],
+  "summary": {
+    "findings": 1,
+    "unknown": 0,
+    "info": 0,
+    "low": 0,
+    "medium": 0,
+    "high": 1,
+    "critical": 0
+  },
+  "deduplication": {
+    "input_findings": 1,
+    "unique_findings": 1,
+    "merged_finding_count": 0,
+    "uncertain_match_count": 0,
+    "groups": [
+      {
+        "dedup_id": "sast-73de11d229f9f2f7",
+        "finding_count": 1,
+        "match_reasons": [],
+        "uncertain_matches": []
+      }
+    ]
+  },
+  "execution": {
+    "Semgrep import": {
+      "tool": "Semgrep",
+      "status": "imported",
+      "operation": "import",
+      "command": [],
+      "commands": [],
+      "version": "unknown",
+      "duration_seconds": 0.0,
+      "exit_code": null,
+      "finding_count": 1
+    },
+    "CodeQL import": {
+      "tool": "CodeQL",
+      "status": "imported",
+      "operation": "import",
+      "command": [],
+      "commands": [],
+      "version": "unknown",
+      "duration_seconds": 0.0,
+      "exit_code": null,
+      "finding_count": 0
+    }
+  },
+  "orchestration": [
+    {
+      "agent": "Lanceur-Analyseurs",
+      "status": "imported",
+      "item_count": 1,
+      "operation": "import",
+      "analyzers": [
+        {
+          "tool": "Semgrep",
+          "operation": "import",
+          "status": "imported",
+          "version": "unknown",
+          "duration_seconds": 0.0,
+          "finding_count": 1,
+          "error": null
+        },
+        {
+          "tool": "CodeQL",
+          "operation": "import",
+          "status": "imported",
+          "version": "unknown",
+          "duration_seconds": 0.0,
+          "finding_count": 0,
+          "error": null
+        }
+      ],
+      "description": "Les exécutions de scanners et les imports de rapports sont différenciés."
+    },
+    {
+      "agent": "Déduplicateur",
+      "status": "success",
+      "item_count": 1,
+      "input_findings": 1,
+      "unique_findings": 1,
+      "merged_finding_count": 0,
+      "uncertain_match_count": 0,
+      "groups": [
+        {
+          "dedup_id": "sast-73de11d229f9f2f7",
+          "finding_count": 1,
+          "match_reasons": [],
+          "uncertain_matches": []
+        }
+      ]
+    },
+    {
+      "agent": "Évaluateur-Sévérité",
+      "status": "success",
+      "item_count": 1,
+      "policy": "sévérité maximale conservée; confiance établie séparément à partir des preuves, CWE et désaccords",
+      "severity_disagreements": 0,
+      "cwe_disagreements": 0,
+      "manual_review_recommended": 1
+    },
+    {
+      "agent": "Rédacteur-ASVS",
+      "status": "success",
+      "item_count": 1,
+      "asvs_version": "5.0.0",
+      "mapped_findings": 1,
+      "unmapped_findings_require_manual_review": 0
+    }
+  ]
+}

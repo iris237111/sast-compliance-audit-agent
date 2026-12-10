@@ -1,0 +1,47 @@
+{
+  "classification": "REAL_SCANNER_EXECUTION_ON_TWO_CASE_FIXTURE",
+  "dataset_scope": "Two checked-in Python cases; not the full OWASP Benchmark or Juliet corpus.",
+  "semgrep": {
+    "version": "1.188.0",
+    "status": "success",
+    "finding_count": 1,
+    "command": [
+      ".\\.venv\\Scripts\\semgrep.exe",
+      "scan",
+      "--config",
+      "semgrep-rules.yml",
+      "--json",
+      "--output",
+      "results/real/raw/semgrep.json",
+      "dataset"
+    ]
+  },
+  "codeql": {
+    "version": "CodeQL command-line toolchain release 2.27.4.",
+    "status": "success",
+    "finding_count": 0,
+    "command": [
+      ".\\.venv\\Scripts\\python.exe",
+      "-m",
+      "sast_audit.cli",
+      "analyze",
+      "--codeql-source-root",
+      ".\\examples\\reproducible-evaluation\\dataset",
+      "--codeql-language",
+      "python",
+      "--codeql-build-mode",
+      "none",
+      "--codeql-db-out",
+      "build/<unique-mini-codeql-db>",
+      "--codeql-cli",
+      ".\\data\\codeql\\codeql\\codeql.exe",
+      "--codeql-sarif-out",
+      ".\\examples\\reproducible-evaluation\\results\\real\\raw\\codeql.sarif",
+      "--timeout",
+      "120",
+      "--out",
+      ".\\build\\mini-codeql-report-<unique>"
+    ]
+  },
+  "fixture_evaluation": "Metrics score only these two local expected labels and must not be generalized."
+}

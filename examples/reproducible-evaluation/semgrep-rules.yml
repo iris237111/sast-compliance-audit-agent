@@ -1,0 +1,10 @@
+rules:
+  - id: mini.python.sql-string-concatenation
+    message: SQL query uses concatenated input; validate data flow manually.
+    severity: ERROR
+    languages: [python]
+    pattern: $CURSOR.execute($QUERY + $VALUE)
+    metadata:
+      cwe: [CWE-89]
+      confidence: HIGH
+      category: security

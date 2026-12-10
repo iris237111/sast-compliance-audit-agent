@@ -115,7 +115,7 @@ def test_same_fingerprint_matches_nearby_lines_and_is_stable():
     [first] = arbitrate([one, two])
     [second] = arbitrate([two, one])
     assert len(first.evidence) == 2
-    assert first.confidence == "HIGH"
+    assert first.confidence == "MEDIUM"
     assert first.dedup_id == second.dedup_id
 
 
@@ -168,6 +168,9 @@ def test_every_asvs_mapping_uses_a_verified_asvs_500_identifier_and_exact_descri
         "CWE-918": ("V1.3.6", "Verify that the application protects against Server-side Request Forgery (SSRF) attacks, by validating untrusted data against an allowlist of protocols, domains, paths and ports and sanitizing potentially dangerous characters before using the data to call another service."),
         "CWE-307": ("V6.3.1", "Verify that controls to prevent attacks such as credential stuffing and password brute force are implemented according to the application's security documentation."),
         "CWE-521": ("V6.2.1", "Verify that user set passwords are at least 8 characters in length although a minimum of 15 characters is strongly recommended."),
+        "CWE-90": ("V1.2.6", "Verify that the application protects against LDAP injection vulnerabilities, or that specific security controls to prevent LDAP injection have been implemented."),
+        "CWE-643": ("V1.2.7", "Verify that the application is protected against XPath injection attacks by using query parameterization or precompiled queries."),
+        "CWE-1336": ("V1.3.7", "Verify that the application protects against template injection attacks by not allowing templates to be built based on untrusted input. Where there is no alternative, any untrusted input being included dynamically during template creation must be sanitized or strictly validated."),
     }
     assert set(ASVS_MAPPINGS) == set(expected)
     for cwe, (identifier, description) in expected.items():
@@ -177,6 +180,9 @@ def test_every_asvs_mapping_uses_a_verified_asvs_500_identifier_and_exact_descri
         assert mapping.official_description == description
     assert ASVS_MAPPINGS["CWE-307"].mapping_type == "contextual_candidate"
     assert ASVS_MAPPINGS["CWE-521"].mapping_type == "contextual_candidate"
+    for cwe in ("CWE-90", "CWE-643", "CWE-1336"):
+        assert ASVS_MAPPINGS[cwe].mapping_type == "direct_candidate"
+        assert ASVS_MAPPINGS[cwe].explanation
 
 
 def test_unmapped_cryptography_and_generic_auth_cwes_never_get_invented_asvs_refs():
@@ -202,6 +208,10 @@ def test_report_has_conflicts_evidence_remediation_and_no_false_compliance_claim
     assert "candidat direct" in verdicts[0].finding.asvs_candidates[0]
     assert "Piste de correction" in markdown
     assert "pas une certification" in markdown
+    assert "Accord des analyseurs" in markdown
+    assert "Qualité des preuves" in markdown
+    assert "Revue manuelle recommandée" in markdown
+    assert "Verify that data selection or database queries" in markdown
 
 
 def test_report_escapes_untrusted_html():

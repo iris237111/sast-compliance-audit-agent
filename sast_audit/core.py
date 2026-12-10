@@ -638,12 +638,21 @@ def _scanner_agreement(group: FindingGroup) -> dict[str, str]:
 
 def _confidence_for(group: FindingGroup, agreement: dict[str, str], quality: str) -> tuple[str, str]:
     scanner_levels = [_confidence(finding.confidence) for finding in group.findings]
+    conflicts = []
+    if agreement["severity"] == "disagreement":
+        conflicts.append("les outils ne s'accordent pas sur la sévérité; le niveau maximal reste retenu par prudence")
     if agreement["cwe"] == "disagreement":
-        return "LOW", "Les CWE fournis par les outils sont incompatibles; aucun niveau de confiance ne les arbitre."
+        conflicts.append("les CWE fournis sont incompatibles")
     if quality == "incomplete":
-        return "LOW", "Des éléments essentiels du constat manquent; la sévérité source est conservée, mais l'appui factuel est incomplet."
+        conflicts.append("des éléments essentiels du constat manquent")
     if any(level in {"LOW", "UNKNOWN"} for level in scanner_levels):
-        return "LOW", "Au moins un outil a une confiance faible ou inconnue; la corroboration ne prouve pas l'exploitabilité."
+        conflicts.append("au moins un outil déclare une confiance faible ou inconnue")
+    if conflicts:
+        low_confidence_reasons = (agreement["cwe"] == "disagreement" or quality == "incomplete"
+                                  or any(level in {"LOW", "UNKNOWN"} for level in scanner_levels))
+        level = "LOW" if low_confidence_reasons else "MEDIUM"
+        return level, ("Confiance réduite à " + level + " car " + "; ".join(conflicts)
+                       + ". La sévérité conservée et la confiance sont des évaluations distinctes; revue humaine requise.")
     independent_tools = {finding.tool.casefold() for finding in group.findings}
     shared_fingerprint = any(
         _fingerprint_values(left).intersection(_fingerprint_values(right))
@@ -651,14 +660,17 @@ def _confidence_for(group: FindingGroup, agreement: dict[str, str], quality: str
         for right in group.findings[index + 1:]
         if left.tool.casefold() != right.tool.casefold()
     )
-    if (len(independent_tools) >= 2 and agreement["cwe"] == "agreement"
-            and quality in {"adequate", "strong"} and shared_fingerprint):
-        return "HIGH", "Outils distincts, CWE concordants et empreinte partagée; corroboration forte, mais pas preuve d'exploitabilité."
+    if (len(independent_tools) >= 2 and agreement["severity"] == "agreement"
+            and agreement["cwe"] == "agreement" and quality == "strong" and shared_fingerprint):
+        return "HIGH", "Outils distincts, sévérités et CWE concordants, empreinte partagée et flux source/sink disponibles; corroboration forte, mais pas preuve d'exploitabilité."
     if len(independent_tools) >= 2:
         return "MEDIUM", "Plusieurs outils contribuent; la sévérité est conservée, mais l'accord ou les preuves ne démontrent pas l'exploitabilité."
     if scanner_levels and scanner_levels[0] in {"MEDIUM", "HIGH"} and quality in {"adequate", "strong"}:
         return "MEDIUM", "Un outil fournit une confiance déclarée et des éléments suffisants; une corroboration indépendante manque."
-    return "LOW", "Les éléments ou la confiance déclarée sont limités; corroboration indépendante absente."
+    if agreement["cwe"] in {"partial_agreement", "incomplete"}:
+        return "MEDIUM", (f"Confiance limitée à MEDIUM car accord CWE={agreement['cwe']}; "
+                           "la corroboration n'établit pas l'exploitabilité. Revue humaine requise.")
+    return "LOW", "Les éléments ou la confiance déclarée sont limités; corroboration indépendante absente. Revue humaine requise."
 
 
 def evaluate_severity(group: FindingGroup) -> Verdict:
@@ -835,6 +847,13 @@ def report_markdown(verdicts: list[Verdict], execution: dict[str, Any] | None = 
             f"- **Revue manuelle recommandée :** {'oui' if verdict.manual_review_recommended else 'non'}",
             f"- **ASVS :** {markdown_escape('; '.join(finding.asvs_candidates))}",
         ]
+        for mapping in verdict.asvs_mappings:
+            lines.append(
+                f"  - {markdown_escape(mapping['reference'])} — {markdown_escape(mapping['title'])} "
+                f"({markdown_escape(mapping['mapping_type'])}; candidat à vérifier) : "
+                f"{markdown_escape(mapping['explanation'])} Exigence officielle : "
+                f"{markdown_escape(mapping['official_description'])}"
+            )
         lines.append("- **Verdicts sources :**")
         for original in verdict.original_verdicts:
             lines.append(

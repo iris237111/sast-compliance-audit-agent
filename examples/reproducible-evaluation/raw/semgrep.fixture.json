@@ -1,0 +1,21 @@
+{
+  "version": "fixture-simulated-not-an-execution",
+  "results": [
+    {
+      "check_id": "mini.python.sql-string-concatenation",
+      "path": "dataset/BenchmarkTest00001.py",
+      "start": {"line": 2, "col": 5},
+      "end": {"line": 2, "col": 70},
+      "extra": {
+        "message": "SQL query is constructed with untrusted input",
+        "severity": "ERROR",
+        "metadata": {"cwe": ["CWE-89"], "confidence": "HIGH"},
+        "fingerprint": "mini-shared-fingerprint",
+        "dataflow_trace": {
+          "taint_source": [{"location": {"path": "dataset/BenchmarkTest00001.py", "start": {"line": 1}}}],
+          "taint_sink": [{"location": {"path": "dataset/BenchmarkTest00001.py", "start": {"line": 3}}}]
+        }
+      }
+    }
+  ]
+}

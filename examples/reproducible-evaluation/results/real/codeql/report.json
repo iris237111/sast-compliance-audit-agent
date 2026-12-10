@@ -1,0 +1,81 @@
+{
+  "project": "SAST orchestré",
+  "asvs_version": "5.0.0",
+  "findings": [],
+  "summary": {
+    "findings": 0,
+    "unknown": 0,
+    "info": 0,
+    "low": 0,
+    "medium": 0,
+    "high": 0,
+    "critical": 0
+  },
+  "deduplication": {
+    "input_findings": 0,
+    "unique_findings": 0,
+    "merged_finding_count": 0,
+    "uncertain_match_count": 0,
+    "groups": []
+  },
+  "execution": {
+    "CodeQL import": {
+      "tool": "CodeQL",
+      "status": "imported",
+      "operation": "import",
+      "command": [],
+      "commands": [],
+      "version": "unknown",
+      "duration_seconds": 0.0,
+      "exit_code": null,
+      "finding_count": 0
+    }
+  },
+  "orchestration": [
+    {
+      "agent": "Lanceur-Analyseurs",
+      "status": "imported",
+      "item_count": 0,
+      "operation": "import",
+      "analyzers": [
+        {
+          "tool": "CodeQL",
+          "operation": "import",
+          "status": "imported",
+          "version": "unknown",
+          "duration_seconds": 0.0,
+          "finding_count": 0,
+          "error": null
+        }
+      ],
+      "description": "Les exécutions de scanners et les imports de rapports sont différenciés."
+    },
+    {
+      "agent": "Déduplicateur",
+      "status": "success",
+      "item_count": 0,
+      "input_findings": 0,
+      "unique_findings": 0,
+      "merged_finding_count": 0,
+      "uncertain_match_count": 0,
+      "groups": []
+    },
+    {
+      "agent": "Évaluateur-Sévérité",
+      "status": "success",
+      "item_count": 0,
+      "policy": "sévérité maximale conservée; confiance établie séparément à partir des preuves, CWE et désaccords",
+      "severity_disagreements": 0,
+      "cwe_disagreements": 0,
+      "manual_review_recommended": 0
+    },
+    {
+      "agent": "Rédacteur-ASVS",
+      "status": "success",
+      "item_count": 0,
+      "asvs_version": "5.0.0",
+      "mapped_findings": 0,
+      "unmapped_findings_require_manual_review": 0
+    }
+  ]
+}
