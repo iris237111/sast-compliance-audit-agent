@@ -84,7 +84,7 @@ Les résultats réels sur OWASP Benchmark Python et le sous-ensemble expliciteme
 Analyse les corpus avec les outils disponibles, puis score le rapport :
 
 ```powershell
-python -m sast_audit.cli analyze --semgrep-json semgrep.json --codeql-sarif codeql.sarif --out build/benchmark
+python -m sast_audit.cli analyze --semgrep-json semgrep.json --codeql-sarif codeql.sarif --source-root data/OWASPBenchmarkPython/testcode --out build/benchmark
 python -m sast_audit.cli evaluate --report build/benchmark/report.json --dataset benchmark --expected-csv chemin/vers/expectedresults-1.2.csv
 python -m sast_audit.cli evaluate --report build/juliet/report.json --dataset juliet --juliet-root chemin/vers/Juliet
 ```
@@ -125,13 +125,13 @@ Sources / rapports JSON-SARIF
 1. **Lanceur-Analyseurs** — importe Semgrep JSON / CodeQL SARIF, ou lance les deux outils en parallèle. Capture statut, code de sortie, durée, version et erreurs; un échec n'est jamais rendu comme une analyse vide réussie.
 2. **Déduplicateur** — identifiant stable; utilise les empreintes identiques, puis fichier/emplacement/CWE, et seulement en proximité configurable une similarité de message. Il conserve les preuves et la raison de chaque fusion.
 3. **Évaluateur-Sévérité** — normalise labels et scores CVSS texte ou numérique; conserve la sévérité maximale et expose sévérités sources, désaccords et confiance séparée.
-4. **Rédacteur-ASVS déterministe** — ajoute références versionnées et vérifiées pour CWE-79, CWE-89, CWE-78 et CWE-611, avec explication et piste de remédiation. Un mapping est candidat; CWE inconnue signifie revue manuelle.
+4. **Rédacteur-ASVS déterministe** — propose des mappings vérifiés pour CWE-22, CWE-78, CWE-79, CWE-89, CWE-307, CWE-502, CWE-521, CWE-611 et CWE-918. Les candidats directs et contextuels sont distingués; crypto faible générique et authentification générique restent à examiner manuellement faute d'équivalent direct vérifié.
 
 5. **Agent IA de triage (optionnel)** — sur demande explicite dans l'interface, envoie les métadonnées d'un constat à l'API Gemini, demande un avis structuré en français et propose des vérifications à faire. Il n'a pas accès au code source, ne change ni le verdict ni la sévérité, et son avis doit être vérifié par une personne.
 
 ### Activer l'agent IA Gemini
 
-L'agent utilise par défaut le modèle `gemini-3.8-flash`. À la racine du projet, copie `.env.example` vers `.env`, puis ouvre `.env` et remplace `PASTE_YOUR_KEY_HERE` par ta clé Gemini. Le fichier `.env` est ignoré par Git :
+L'agent utilise par défaut `gemini-3.8-flash` avec l'endpoint `v1beta/models/{model}:generateContent`. Ce modèle est listé comme compatible avec la génération de contenu. Google considère `generateContent` comme une API encore prise en charge, mais recommande désormais Interactions API pour les nouveaux projets. Son activation effective dépend néanmoins de la clé et du projet Google. Lors du dernier contrôle réel de ce projet, l'API a répondu HTTP 503 après ses tentatives; la prise en charge du modèle est vérifiée, mais une revue Gemini réussie n'est pas confirmée. À la racine du projet, copie `.env.example` vers `.env`, puis ouvre `.env` et remplace `PASTE_YOUR_KEY_HERE` par ta clé Gemini. Le fichier `.env` est ignoré par Git :
 
 ```env
 GEMINI_API_KEY=colle_ta_cle_ici
@@ -154,6 +154,28 @@ Dans l'application, sélectionne un constat puis clique **Demander l'avis de l'a
 - CodeQL doit d'abord disposer d'une base compatible avec le projet; OWASP Benchmark et Juliet ne sont pas téléchargés ni compilés automatiquement.
 - Le score dépend de la version des corpus, des packs de règles et de la configuration; note-les dans tout rapport académique.
 - L'avis de l'agent IA dépend du modèle et de son accès API; il est consultatif et peut se tromper. L'application conserve le résultat déterministe comme décision de référence.
+- Les références ASVS sont des candidats, pas une table CWE-ASVS officielle exhaustive. Une faiblesse crypto générique ou un CWE d'authentification sans correspondance directement vérifiée reste sans mapping.
+
+## Validation d'intégration sur Windows
+
+Ces commandes vérifient les exécutables, exécutent Semgrep et CodeQL en parallèle, créent une base CodeQL, écrivent un SARIF, puis produisent le rapport de fusion :
+
+```powershell
+Test-Path .\.venv\Scripts\semgrep.exe
+Test-Path .\data\codeql\codeql\codeql.exe
+& .\.venv\Scripts\semgrep.exe --version
+& .\data\codeql\codeql\codeql.exe version
+python -m sast_audit.cli analyze --source examples --codeql-source-root examples --codeql-language python --codeql-cli data/codeql/codeql/codeql.exe --semgrep-config semgrep_rules.yml --codeql-sarif-out build/integration/codeql.sarif --timeout 900 --out build/integration
+```
+
+Le rapport `build/integration/report.json` contient les statuts et constats; `build/integration/codeql.sarif` est la sortie SARIF de CodeQL. Pour fusionner des rapports bruts déjà produits :
+
+```powershell
+& .\.venv\Scripts\semgrep.exe scan --config semgrep_rules.yml --json --output build/integration/semgrep.json examples
+python -m sast_audit.cli analyze --semgrep-json build/integration/semgrep.json --codeql-sarif build/integration/codeql.sarif --source-root examples --out build/integration-import
+```
+
+Des rapports JSON Semgrep bruts et SARIF CodeQL bruts sont acceptés directement; les `report.json` normalisés du projet peuvent aussi être importés, et leurs preuves par analyseur sont réhydratées. Avec `--codeql-source-root`, le CLI choisit par défaut un dossier de base unique sous `build/`. Si un dossier explicite `--codeql-db-out` existe déjà, il n'est jamais effacé implicitement : choisis un nouveau chemin ou ajoute `--rebuild-codeql-db` pour autoriser explicitement son remplacement. Ces commandes dépendent de la présence des outils et des accès nécessaires; la suite automatisée, elle, utilise des sous-processus simulés.
 
 ## Tests automatisés
 
@@ -161,7 +183,7 @@ Installer les dépendances de test dans l'environnement virtuel, puis lancer la 
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[test]"
-pytest
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
 Les tests simulent les appels réseau et sous-processus; ils ne requièrent ni clé Gemini ni scan des corpus complets.
@@ -169,6 +191,8 @@ Les tests simulent les appels réseau et sous-processus; ils ne requièrent ni c
 ## Sources de référence
 
 - OWASP ASVS 5.0.0 : https://asvs.owasp.org/
+- Gemini API models : https://ai.google.dev/gemini-api/docs/models
+- Gemini API guide and endpoint guidance : https://ai.google.dev/gemini-api/docs
 - OWASP Benchmark et ses résultats attendus : https://owasp.org/www-project-benchmark/
 - CodeQL CLI : https://docs.github.com/en/code-security/code-scanning/using-codeql-code-scanning-with-your-existing-ci-system/codeql-cli-quickstart
 - Semgrep CLI : https://semgrep.dev/docs/cli-reference

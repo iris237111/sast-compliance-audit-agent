@@ -154,3 +154,20 @@ def test_ai_review_does_not_change_deterministic_severity(monkeypatch, tmp_path)
     review = ai_agent.review_finding(verdict)
     assert review["summary"] == "À vérifier."
     assert verdict.severity == before == "HIGH"
+
+
+def test_configured_default_model_is_current_api_flash_model_and_404_is_actionable(monkeypatch, tmp_path):
+    assert ai_agent.DEFAULT_MODEL == "gemini-3.8-flash"
+    monkeypatch.setattr(ai_agent, "PROJECT_ENV", tmp_path / "absent.env")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(ai_agent, "urlopen", lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        HTTPError("https://example.invalid", 404, "not found", {}, io.BytesIO(b"model unavailable"))))
+    with pytest.raises(ai_agent.AIReviewError, match="Vérifie GEMINI_MODEL"):
+        ai_agent.review_finding(sample_verdict(), model="unavailable-model")
+
+
+def test_empty_or_whitespace_model_configuration_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(ai_agent, "PROJECT_ENV", tmp_path / "absent.env")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    with pytest.raises(ai_agent.AIReviewError, match="GEMINI_MODEL"):
+        ai_agent.review_finding(sample_verdict(), model="   ")

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -43,22 +44,26 @@ def _write_reports(findings: list[Finding], output: Path,
 def _read_report(path: Path, kind: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Impossible de lire {path}: {exc}") from exc
     if not isinstance(value, dict):
         raise ValueError(f"Le rapport {path} doit contenir un objet JSON.")
-    if kind in {"semgrep", "sarif", "fusion"} and isinstance(value.get("findings"), list):
-        return value
     if kind == "semgrep":
         if isinstance(value.get("results"), list):
-            raise ValueError(f"{path} est un export Semgrep brut; fournis plutôt report.json après la commande analyze.")
-        raise ValueError(f"Rapport Semgrep normalisé invalide: {path}")
+            return value
+        if isinstance(value.get("findings"), list):
+            return value
+        raise ValueError(f"Format Semgrep invalide dans {path}: attendu un export brut avec 'results' ou un rapport projet normalisé avec 'findings'.")
     if kind == "sarif":
         if isinstance(value.get("runs"), list):
-            raise ValueError(f"{path} est un SARIF brut; fournis plutôt report.json après la commande analyze.")
-        raise ValueError(f"Rapport CodeQL normalisé invalide: {path}")
+            return value
+        if isinstance(value.get("findings"), list):
+            return value
+        raise ValueError(f"Format CodeQL invalide dans {path}: attendu un SARIF avec 'runs' ou un rapport projet normalisé avec 'findings'.")
     if kind == "fusion":
-        raise ValueError(f"Rapport fusion normalisé invalide: {path}")
+        if isinstance(value.get("findings"), list):
+            return value
+        raise ValueError(f"Rapport fusion normalisé invalide dans {path}: le champ 'findings' doit être une liste.")
     return value
 
 
@@ -79,7 +84,10 @@ def _build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--codeql-source-root", type=Path, help="Créer une base CodeQL depuis ce dépôt")
     analyze.add_argument("--codeql-language")
     analyze.add_argument("--codeql-build-mode", choices=("none", "autobuild"), default="none")
-    analyze.add_argument("--codeql-db-out", type=Path, default=Path("build/codeql-db"))
+    analyze.add_argument("--codeql-db-out", type=Path,
+                         help="Dossier de base CodeQL (par défaut, un dossier build/codeql-db-<id> unique)")
+    analyze.add_argument("--rebuild-codeql-db", action="store_true",
+                         help="Supprimer explicitement la base existante --codeql-db-out avant de la recréer")
     analyze.add_argument("--codeql-sarif-out", type=Path, help="Conserver le SARIF CodeQL généré")
     analyze.add_argument("--codeql-queries", help="Pack ou suite CodeQL facultatif")
     analyze.add_argument("--source-root", type=Path, help="Racine pour normaliser les chemins importés")
@@ -138,26 +146,29 @@ def main() -> None:
             return
 
         source_root = args.source_root or args.source or args.codeql_source_root
+        if args.rebuild_codeql_db and (not args.codeql_source_root or args.codeql_db):
+            parser.error("--rebuild-codeql-db ne s'applique qu'à la création d'une nouvelle base avec --codeql-source-root, sans --codeql-db.")
+        codeql_db_out = args.codeql_db_out or Path("build") / f"codeql-db-{uuid.uuid4().hex[:10]}"
         launcher = AnalyzerLauncherAgent(codeql_executable=args.codeql_cli, timeout=args.timeout)
         findings: list[Finding] = []
         executions: dict[str, AnalyzerExecution] = {}
         if args.semgrep_json:
             imported = launcher.import_semgrep(_read_report(args.semgrep_json, "semgrep"), source_root)
             executions["Semgrep import"] = imported
-            findings.extend(imported.findings)
         if args.codeql_sarif:
             imported = launcher.import_codeql(_read_report(args.codeql_sarif, "sarif"), source_root)
             executions["CodeQL import"] = imported
-            findings.extend(imported.findings)
 
         analyzer_failures = False
         if args.source and args.codeql_source_root and args.source.resolve() == args.codeql_source_root.resolve() and not args.codeql_db:
             if not args.codeql_language:
                 parser.error("--codeql-language est requis avec --codeql-source-root")
             executions.update(launcher.run_parallel(
-                args.source, semgrep_config=args.semgrep_config, codeql_database=args.codeql_db_out,
+                args.source, semgrep_config=args.semgrep_config, codeql_database=codeql_db_out,
                 codeql_language=args.codeql_language, codeql_build_mode=args.codeql_build_mode,
-                codeql_queries=args.codeql_queries, semgrep=True, codeql=True))
+                codeql_queries=args.codeql_queries, semgrep=True, codeql=True,
+                rebuild_codeql_database=args.rebuild_codeql_db,
+                codeql_sarif_out=args.codeql_sarif_out))
         elif args.source and args.codeql_db:
             executions.update(launcher.run_parallel_with_database(
                 args.source, args.codeql_db, semgrep_config=args.semgrep_config,
@@ -173,8 +184,9 @@ def main() -> None:
                 if not args.codeql_language:
                     parser.error("--codeql-language est requis avec --codeql-source-root")
                 executions["CodeQL"] = launcher.run_codeql_source(
-                    args.codeql_source_root, args.codeql_db_out, args.codeql_language,
-                    args.codeql_build_mode, args.codeql_queries, args.codeql_sarif_out)
+                    args.codeql_source_root, codeql_db_out, args.codeql_language,
+                    args.codeql_build_mode, args.codeql_queries, args.codeql_sarif_out,
+                    rebuild=args.rebuild_codeql_db)
         if not any((args.semgrep_json, args.codeql_sarif, args.source, args.codeql_db, args.codeql_source_root)):
             parser.error("Fournis une entrée ou une option d'analyseur.")
         for execution in executions.values():

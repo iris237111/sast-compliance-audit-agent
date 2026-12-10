@@ -36,11 +36,11 @@ Le système utilise quatre agents spécialisés déterministes, coordonnés par 
 - **Lanceur-Analyseurs** : accepte JSON/SARIF et exécute les outils avec des tableaux d'arguments, sans shell, délai maximal, versions, codes retour et diagnostics bornés.
 - **Déduplicateur** : rapproche les empreintes exactes, puis le chemin normalisé, l'emplacement et CWE; les lignes proches exigent aussi CWE commun et messages suffisamment similaires. Il conserve les preuves, la raison et un identifiant stable.
 - **Évaluateur-Sévérité** : prend le maximum des sévérités normalisées, y compris un score numérique transmis comme chaîne; conserve les valeurs par outil, les désaccords et la justification. La confiance reste distincte et ne représente pas une probabilité.
-- **Rédacteur-ASVS** : consulte un catalogue séparé, versionné 5.0.0, avec mappings candidats CWE-79, CWE-89, CWE-78 et CWE-611; fournit une justification et une piste de remédiation, et demande une revue manuelle en cas d'incertitude.
+- **Rédacteur-ASVS** : consulte un catalogue séparé, versionné 5.0.0, avec candidats vérifiés CWE-22, CWE-78, CWE-79, CWE-89, CWE-307, CWE-502, CWE-521, CWE-611 et CWE-918; distingue les mappings directs des mappings contextuels. Les faiblesses crypto génériques et les faiblesses d'authentification génériques restent non mappées et nécessitent une revue manuelle.
 
 Ces quatre étapes assurent une référence reproductible. En complément, l'interface propose un **agent IA de triage** : il examine les métadonnées d'un seul constat et fournit un résumé, un niveau de preuve indicatif et des vérifications suggérées. L'agent est explicitement appelé par le bouton de revue, ne reçoit pas le code source, et ne peut pas remplacer le verdict ni réduire la sévérité calculée.
 
-Le modèle par défaut est `gemini-3.8-flash` via l'API Gemini. La clé est lue depuis `GEMINI_API_KEY` dans l'environnement ou le fichier local `.env` (ignoré par Git); elle n'est pas enregistrée dans le dépôt. L'appel requiert une connexion Internet et une clé Google AI Studio. Les limites d'usage et tarifs éventuels dépendent du compte et des conditions en vigueur.
+Le modèle par défaut est `gemini-3.8-flash` via `v1beta/models/{model}:generateContent`; il figure dans la liste officielle Gemini API. `generateContent` reste pris en charge, bien que Google recommande Interactions API pour les nouveaux projets. La clé est lue depuis `GEMINI_API_KEY` dans l'environnement ou le fichier local `.env` (ignoré par Git); elle n'est pas enregistrée dans le dépôt. Lors du contrôle réel de cette révision, une requête synthétique a reçu HTTP 503 après les tentatives de relance : le modèle configuré est reconnu dans la documentation, mais une réponse API réussie n'est pas confirmée. L'appel requiert une connexion Internet et une clé Google AI Studio. Les limites d'usage et tarifs éventuels dépendent du compte et des conditions en vigueur.
 
 ## 4. Formats d'entrée et sorties
 
@@ -58,7 +58,7 @@ Cette politique privilégie la prudence : un outil ne peut pas annuler silencieu
 
 ## 6. ASVS
 
-Le projet s'appuie sur OWASP ASVS 5.0.0. Le catalogue séparé documente CWE-79 → V1.2.1, CWE-89 → V1.2.4, CWE-78 → V1.2.5 et CWE-611 → V1.5.1. Les identifiants et descriptions sont vérifiés dans le [JSON officiel OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json). Ces relations CWE/ASVS sont des candidates contextuelles; elles ne constituent pas une attestation de conformité.
+Le projet s'appuie sur OWASP ASVS 5.0.0. Le catalogue propose des candidats pour CWE-22 → V5.3.2, CWE-79 → V1.2.1, CWE-89 → V1.2.4, CWE-78 → V1.2.5, CWE-502 → V1.5.2, CWE-918 → V1.3.6, CWE-611 → V1.5.1, CWE-307 → V6.3.1 et CWE-521 → V6.2.1. Les identifiants et descriptions sont vérifiés dans le [JSON officiel OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json). Les mappings génériques de chiffrement faible et d'authentification restent manuels; les relations présentes ne constituent pas une attestation de conformité.
 
 ## 7. Résultats de l'évaluation
 

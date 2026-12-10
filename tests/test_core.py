@@ -157,12 +157,49 @@ def test_asvs_mappings_are_versioned_and_unknown_cwe_needs_manual_review():
     assert "manuellement" in unknown.finding.asvs_candidates[0]
 
 
+def test_every_asvs_mapping_uses_a_verified_asvs_500_identifier_and_exact_description():
+    expected = {
+        "CWE-79": ("V1.2.1", "Verify that output encoding for an HTTP response, HTML document, or XML document is relevant for the context required, such as encoding the relevant characters for HTML elements, HTML attributes, HTML comments, CSS, or HTTP header fields, to avoid changing the message or document structure."),
+        "CWE-89": ("V1.2.4", "Verify that data selection or database queries (e.g., SQL, HQL, NoSQL, Cypher) use parameterized queries, ORMs, entity frameworks, or are otherwise protected from SQL Injection and other database injection attacks. This is also relevant when writing stored procedures."),
+        "CWE-78": ("V1.2.5", "Verify that the application protects against OS command injection and that operating system calls use parameterized OS queries or use contextual command line output encoding."),
+        "CWE-611": ("V1.5.1", "Verify that the application configures XML parsers to use a restrictive configuration and that unsafe features such as resolving external entities are disabled to prevent XML eXternal Entity (XXE) attacks."),
+        "CWE-22": ("V5.3.2", "Verify that when the application creates file paths for file operations, instead of user-submitted filenames, it uses internally generated or trusted data, or if user-submitted filenames or file metadata must be used, strict validation and sanitization must be applied. This is to protect against path traversal, local or remote file inclusion (LFI, RFI), and server-side request forgery (SSRF) attacks."),
+        "CWE-502": ("V1.5.2", "Verify that deserialization of untrusted data enforces safe input handling, such as using an allowlist of object types or restricting client-defined object types, to prevent deserialization attacks. Deserialization mechanisms that are explicitly defined as insecure must not be used with untrusted input."),
+        "CWE-918": ("V1.3.6", "Verify that the application protects against Server-side Request Forgery (SSRF) attacks, by validating untrusted data against an allowlist of protocols, domains, paths and ports and sanitizing potentially dangerous characters before using the data to call another service."),
+        "CWE-307": ("V6.3.1", "Verify that controls to prevent attacks such as credential stuffing and password brute force are implemented according to the application's security documentation."),
+        "CWE-521": ("V6.2.1", "Verify that user set passwords are at least 8 characters in length although a minimum of 15 characters is strongly recommended."),
+    }
+    assert set(ASVS_MAPPINGS) == set(expected)
+    for cwe, (identifier, description) in expected.items():
+        mapping = ASVS_MAPPINGS[cwe]
+        assert mapping.requirement == identifier
+        assert mapping.reference == f"v5.0.0-{identifier}"
+        assert mapping.official_description == description
+    assert ASVS_MAPPINGS["CWE-307"].mapping_type == "contextual_candidate"
+    assert ASVS_MAPPINGS["CWE-521"].mapping_type == "contextual_candidate"
+
+
+def test_unmapped_cryptography_and_generic_auth_cwes_never_get_invented_asvs_refs():
+    for cwe in ("CWE-327", "CWE-287", "CWE-798", "CWE-9999"):
+        assert mappings_for([cwe]) == []
+        [verdict] = arbitrate([finding(cwes=[cwe])])
+        assert verdict.asvs_mappings == []
+        assert "manuellement" in verdict.finding.asvs_candidates[0]
+
+
+def test_contextual_asvs_candidates_are_labeled_in_the_user_report():
+    [verdict] = arbitrate([finding(cwes=["CWE-307"])])
+    assert verdict.asvs_mappings[0]["mapping_type"] == "contextual_candidate"
+    assert "candidat contextuel" in verdict.finding.asvs_candidates[0]
+
+
 def test_report_has_conflicts_evidence_remediation_and_no_false_compliance_claim():
     verdicts = arbitrate([finding(cwes=["CWE-89"]), finding("CodeQL", severity="CRITICAL", cwes=["CWE-89"])])
     report = report_json(verdicts)
     markdown = report_markdown(verdicts)
     assert report["findings"][0]["unresolved_disagreement"]
     assert report["findings"][0]["asvs_mappings"][0]["reference"] == "v5.0.0-V1.2.4"
+    assert "candidat direct" in verdicts[0].finding.asvs_candidates[0]
     assert "Piste de correction" in markdown
     assert "pas une certification" in markdown
 

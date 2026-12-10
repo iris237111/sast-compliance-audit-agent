@@ -10,6 +10,8 @@ J'ai évalué les outils sur OWASP Benchmark Python. La fusion obtient un F1 de 
 
 Le système ne certifie pas une application conforme à ASVS : les références sont des pistes de revue, et les benchmarks synthétiques ne prédisent pas exactement le résultat sur un projet réel. L'évaluateur Juliet sait repérer des variantes `bad()` et `good*()` dans un même fichier; les chiffres présentés restent ceux du sous-ensemble analysé, pas une analyse exhaustive des 46 793 fichiers du corpus local. »
 
+**État du test API Gemini :** le modèle configuré apparaît dans la documentation officielle, mais le dernier appel réel de contrôle a reçu HTTP 503 après les relances. Ne pas présenter la revue Gemini comme validée tant qu'un appel réel ne réussit pas.
+
 ## Démonstration locale
 
 Pour une démonstration courte qui ne dépend pas du réseau ni des outils installés :
@@ -30,13 +32,13 @@ Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à l
 
 **Où se trouve la partie IA ?** Les quatre étapes d'arbitrage de base sont déterministes pour garder un résultat stable. Un cinquième agent utilise le modèle Gemini 3.8 Flash via l'API Gemini pour commenter un constat choisi et proposer une liste de vérifications. Il ne remplace pas les règles ni l'analyste.
 
-**Pourquoi ce modèle ?** Gemini 3.8 Flash est un modèle Flash actuel de l'API Gemini, adapté à une revue textuelle courte. L'application demande une réponse JSON structurée; le modèle reste configurable via `GEMINI_MODEL`.
+**Pourquoi ce modèle ?** `gemini-3.8-flash` est actuellement listé dans la documentation des modèles Gemini API et est configuré avec l'endpoint `generateContent`. L'API reste facultative et dépend de la clé et des permissions du projet. Ne présenter une requête comme validée qu'après un appel réel réussi; le modèle reste configurable via `GEMINI_MODEL`.
 
 **Pourquoi garder le niveau de sévérité maximal ?** Pour éviter qu'un outil fasse disparaître un signal plus grave. Les résultats discordants restent visibles et doivent être examinés.
 
 **Pourquoi CodeQL a-t-il un score nul sur le sous-ensemble Juliet ?** Le score exige une correspondance entre le CWE attendu du fichier et le CWE du résultat. CodeQL a émis des alertes sur certains fichiers, mais elles concernaient d'autres CWE que ceux ciblés par ces cas.
 
-**Le rapport prouve-t-il une conformité ASVS ?** Non. Il propose des références candidates (CWE-79, CWE-89, CWE-78, CWE-611) et explique les correspondances; elles demandent une validation humaine. La conformité requiert une évaluation plus large que SAST.
+**Le rapport prouve-t-il une conformité ASVS ?** Non. Il propose des références candidates vérifiées, directes ou contextuelles (notamment pour path traversal, injections, XXE, désérialisation, SSRF et certains cas d'authentification). Elles demandent une validation humaine. Les faiblesses crypto génériques et l'authentification générique ne reçoivent pas de référence inventée. La conformité requiert une évaluation plus large que SAST.
 
 **Pourquoi la fusion augmente-t-elle aussi les faux positifs ?** Elle ajoute des constats trouvés par l'un ou l'autre analyseur. Sur cette exécution Benchmark, le rappel passe de 25,22 % pour CodeQL à 32,52 % en fusion, mais les faux positifs passent de 150 à 193. La valeur de la fusion dépend du coût du triage.
 

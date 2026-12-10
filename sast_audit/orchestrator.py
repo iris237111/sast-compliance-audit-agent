@@ -65,7 +65,8 @@ class ASVSReportAgent:
         output = []
         for verdict in verdicts:
             verdict.finding.asvs_candidates = [
-                f"OWASP ASVS {item['reference']} — {item['title']} (candidat à vérifier)"
+                f"OWASP ASVS {item['reference']} — {item['title']} "
+                f"(candidat {'contextuel' if item['mapping_type'] == 'contextual_candidate' else 'direct'} à vérifier)"
                 for item in mapping_records(verdict.finding.cwes)
             ] or ["Correspondance ASVS à confirmer manuellement (CWE ou contexte insuffisant)"]
             verdict.asvs_mappings = mapping_records(verdict.finding.cwes)
@@ -105,7 +106,9 @@ class SASTOrchestrator:
     def run_source(self, source: str, *, codeql_database: str, codeql_language: str,
                    semgrep_config: str = "auto", codeql_build_mode: str = "none",
                    codeql_queries: str | None = None, semgrep_executable: str = "semgrep",
-                   codeql_executable: str = "codeql", timeout: int = 900) -> OrchestrationResult:
+                   codeql_executable: str = "codeql", timeout: int = 900,
+                   rebuild_codeql_database: bool = False,
+                   codeql_sarif_out: str | None = None) -> OrchestrationResult:
         """Launch both scanners in parallel and run all downstream agents."""
         from .analyzers import AnalyzerLauncherAgent
         launcher = AnalyzerLauncherAgent(semgrep_executable=semgrep_executable,
@@ -114,7 +117,9 @@ class SASTOrchestrator:
                                         codeql_database=codeql_database,
                                         codeql_language=codeql_language,
                                         codeql_build_mode=codeql_build_mode,
-                                        codeql_queries=codeql_queries)
+                                        codeql_queries=codeql_queries,
+                                        rebuild_codeql_database=rebuild_codeql_database,
+                                        codeql_sarif_out=codeql_sarif_out)
         findings = [finding for result in results.values() for finding in result.findings]
         execution = {result.tool: result.to_dict() for result in results.values()}
         return self.run(findings, execution=execution)

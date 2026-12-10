@@ -9,12 +9,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from .core import Finding, parse_sarif, parse_semgrep
+from .core import Finding, _confidence, _cwes, _location, _safe_int, _severity, parse_sarif, parse_semgrep
 
 
 LOGGER = logging.getLogger(__name__)
@@ -111,6 +112,52 @@ def _tool_version(executable: str, tool: str) -> str:
     return text[0][:250] if text else "unknown"
 
 
+def _parse_normalized_findings(data: dict[str, Any], source_root: str | Path | None) -> list[Finding]:
+    """Rehydrate project report evidence without collapsing it to the winning verdict."""
+    entries = data.get("findings")
+    if not isinstance(entries, list):
+        raise ValueError("'findings' doit être une liste.")
+    findings: list[Finding] = []
+    for index, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Constat normalisé #{index} doit être un objet.")
+        primary = entry.get("finding", entry)
+        if not isinstance(primary, dict):
+            raise ValueError(f"Constat normalisé #{index}: 'finding' doit être un objet.")
+        evidence = entry.get("evidence")
+        if evidence is None:
+            evidence = [primary]
+        if not isinstance(evidence, list):
+            raise ValueError(f"Constat normalisé #{index}: 'evidence' doit être une liste.")
+        if not evidence:
+            evidence = [primary]
+        for evidence_index, item in enumerate(evidence, 1):
+            if not isinstance(item, dict):
+                raise ValueError(f"Preuve #{evidence_index} du constat #{index} doit être un objet.")
+            tool = item.get("tool")
+            rule_id = item.get("rule_id")
+            path = item.get("path")
+            if not all(isinstance(value, str) and value.strip() for value in (tool, rule_id, path)):
+                raise ValueError(f"Preuve #{evidence_index} du constat #{index}: tool, rule_id et path sont requis.")
+            cwes = item.get("cwes", [])
+            fingerprints = item.get("fingerprints", {})
+            raw_evidence = item.get("raw_evidence", {})
+            if not isinstance(cwes, list) or not isinstance(fingerprints, dict) or not isinstance(raw_evidence, dict):
+                raise ValueError(f"Preuve #{evidence_index} du constat #{index}: CWE, fingerprints ou raw_evidence invalides.")
+            findings.append(Finding(
+                tool=tool, rule_id=rule_id, message=str(item.get("message") or rule_id),
+                severity=_severity(item.get("severity")), path=_location(path, source_root),
+                line=_safe_int(item.get("line")), end_line=_safe_int(item.get("end_line")),
+                cwes=_cwes(cwes), confidence=_confidence(item.get("confidence")),
+                fingerprint=str(item.get("fingerprint") or ""),
+                fingerprints={str(key): str(value) for key, value in fingerprints.items()},
+                asvs_candidates=[str(value) for value in item.get("asvs_candidates", [])]
+                if isinstance(item.get("asvs_candidates", []), list) else [],
+                raw_evidence=raw_evidence,
+            ))
+    return findings
+
+
 class AnalyzerLauncherAgent:
     """Structured adapter for Semgrep and CodeQL import/scan workflows."""
     name = "Lanceur-Analyseurs"
@@ -125,14 +172,28 @@ class AnalyzerLauncherAgent:
 
     def import_semgrep(self, data: dict[str, Any], source_root: str | Path | None = None) -> AnalyzerExecution:
         try:
-            findings = parse_semgrep(data, source_root)
+            if not isinstance(data, dict):
+                raise ValueError("le document racine doit être un objet JSON.")
+            if isinstance(data.get("results"), list):
+                findings = parse_semgrep(data, source_root)
+            elif isinstance(data.get("findings"), list):
+                findings = _parse_normalized_findings(data, source_root)
+            else:
+                raise ValueError("attendu 'results' (Semgrep brut) ou 'findings' (rapport projet normalisé).")
             return AnalyzerExecution("Semgrep", "imported", findings=findings)
         except (TypeError, ValueError) as exc:
             return AnalyzerExecution("Semgrep", "failed", error=f"Rapport invalide: {exc}")
 
     def import_codeql(self, data: dict[str, Any], source_root: str | Path | None = None) -> AnalyzerExecution:
         try:
-            findings = parse_sarif(data, source_root)
+            if not isinstance(data, dict):
+                raise ValueError("le document racine doit être un objet JSON.")
+            if isinstance(data.get("runs"), list):
+                findings = parse_sarif(data, source_root)
+            elif isinstance(data.get("findings"), list):
+                findings = _parse_normalized_findings(data, source_root)
+            else:
+                raise ValueError("attendu 'runs' (SARIF) ou 'findings' (rapport projet normalisé).")
             return AnalyzerExecution("CodeQL", "imported", findings=findings)
         except (TypeError, ValueError) as exc:
             return AnalyzerExecution("CodeQL", "failed", error=f"Rapport SARIF invalide: {exc}")
@@ -197,10 +258,31 @@ class AnalyzerLauncherAgent:
 
     def run_codeql_source(self, source: str | Path, database: str | Path, language: str,
                           build_mode: str = "none", queries: str | None = None,
-                          sarif_out: str | Path | None = None) -> AnalyzerExecution:
+                          sarif_out: str | Path | None = None, *, rebuild: bool = False) -> AnalyzerExecution:
         root, db = Path(source), Path(database)
         if not root.is_dir():
             return AnalyzerExecution("CodeQL", "failed", error=f"Dossier source introuvable: {root}")
+        if db.exists():
+            if not rebuild:
+                return AnalyzerExecution("CodeQL", "failed", error=(
+                    f"La base CodeQL existe déjà: {db}. Choisis un autre --codeql-db-out ou passe explicitement "
+                    "--rebuild-codeql-db pour la remplacer. Aucune base existante n'a été supprimée."
+                ))
+            db_abs, root_abs = db.resolve(), root.resolve()
+            if (db.is_symlink() or db_abs == db_abs.parent or db_abs == root_abs
+                    or db_abs in root_abs.parents or root_abs in db_abs.parents):
+                return AnalyzerExecution("CodeQL", "failed", error=(
+                    f"Refus de reconstruire {db}: le chemin est la racine du système, le dépôt source, "
+                    "un dossier à l'intérieur du dépôt source, un lien symbolique ou un parent du dépôt. "
+                    "Choisis un dossier de base dédié."
+                ))
+            try:
+                if db.is_dir():
+                    shutil.rmtree(db)
+                else:
+                    db.unlink()
+            except OSError as exc:
+                return AnalyzerExecution("CodeQL", "failed", error=f"Impossible de supprimer la base demandée pour reconstruction: {exc}")
         if build_mode not in {"none", "autobuild"}:
             return AnalyzerExecution("CodeQL", "failed", error=f"Mode de construction non pris en charge: {build_mode}")
         executable = _resolve_executable(self.codeql_executable)
@@ -225,13 +307,16 @@ class AnalyzerLauncherAgent:
     def run_parallel(self, source: str | Path, *, semgrep_config: str = "auto",
                      codeql_database: str | Path, codeql_language: str,
                      codeql_build_mode: str = "none", codeql_queries: str | None = None,
-                     semgrep: bool = True, codeql: bool = True) -> dict[str, AnalyzerExecution]:
+                     semgrep: bool = True, codeql: bool = True,
+                     rebuild_codeql_database: bool = False,
+                     codeql_sarif_out: str | Path | None = None) -> dict[str, AnalyzerExecution]:
         tasks: dict[str, Callable[[], AnalyzerExecution]] = {}
         if semgrep:
             tasks["semgrep"] = lambda: self.run_semgrep(source, semgrep_config)
         if codeql:
             tasks["codeql"] = lambda: self.run_codeql_source(
                 source, codeql_database, codeql_language, codeql_build_mode, codeql_queries,
+                codeql_sarif_out, rebuild=rebuild_codeql_database,
             )
         with ThreadPoolExecutor(max_workers=max(1, len(tasks))) as executor:
             futures = {name: executor.submit(task) for name, task in tasks.items()}
