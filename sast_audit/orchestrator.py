@@ -91,15 +91,53 @@ class SASTOrchestrator:
         LOGGER.info("Déduplication terminée: %d groupes", len(groups))
         verdicts = self.severity_evaluator.run(groups)
         verdicts = self.asvs_writer.run(verdicts)
-        report = report_json(verdicts, execution=execution)
-        markdown = report_markdown(verdicts, execution=execution)
+        scanner_records = list((execution or {}).values())
+        scanner_statuses = [str(record.get("status", "unknown")) for record in scanner_records if isinstance(record, dict)]
+        operations = {str(record.get("operation", "scan")) for record in scanner_records if isinstance(record, dict)}
+        if not scanner_records:
+            launcher_status, launcher_operation = "not_recorded", "not_recorded"
+        elif any(status == "failed" for status in scanner_statuses):
+            launcher_status = "partial" if any(status in {"success", "imported"} for status in scanner_statuses) else "failed"
+            launcher_operation = "mixed" if len(operations) > 1 else next(iter(operations), "scan")
+        elif operations == {"import"}:
+            launcher_status, launcher_operation = "imported", "import"
+        elif operations == {"scan"}:
+            launcher_status, launcher_operation = "success", "scan"
+        else:
+            launcher_status, launcher_operation = "partial", "mixed"
+        launcher_details = []
+        for record in scanner_records:
+            if isinstance(record, dict):
+                launcher_details.append({key: record.get(key) for key in
+                                         ("tool", "operation", "status", "version", "duration_seconds", "finding_count", "error")})
+        deduplication = {
+            "input_findings": len(inputs),
+            "unique_findings": len(groups),
+            "merged_finding_count": max(len(inputs) - len(groups), 0),
+            "uncertain_match_count": sum(len(group.uncertain_matches) for group in groups),
+            "groups": [{"dedup_id": group.identifier, "finding_count": len(group.findings),
+                        "match_reasons": group.match_reasons, "uncertain_matches": group.uncertain_matches}
+                       for group in groups],
+        }
         stages = [
-            AgentResult("Lanceur-Analyseurs", "imported", len(inputs), {"description": "Les rapports ont été exécutés ou importés et normalisés en Finding."}),
-            AgentResult(self.deduplicator.name, "success", len(groups), {"input_count": len(inputs), "match_policy": "empreinte; chemin/emplacement/CWE; proximité avec similarité de message"}),
-            AgentResult(self.severity_evaluator.name, "success", len(verdicts), {"policy": "sévérité maximale; désaccord conservé et signalé"}),
-            AgentResult(self.asvs_writer.name, "success", len(verdicts), {"asvs_version": "5.0.0", "unmapped_findings_require_manual_review": True}),
+            AgentResult("Lanceur-Analyseurs", launcher_status, len(inputs), {
+                "operation": launcher_operation, "analyzers": launcher_details,
+                "description": "Les exécutions de scanners et les imports de rapports sont différenciés."}),
+            AgentResult(self.deduplicator.name, "success", len(groups), deduplication),
+            AgentResult(self.severity_evaluator.name, "success", len(verdicts), {
+                "policy": "sévérité maximale conservée; confiance établie séparément à partir des preuves, CWE et désaccords",
+                "severity_disagreements": sum(v.scanner_agreement.get("severity") == "disagreement" for v in verdicts),
+                "cwe_disagreements": sum(v.scanner_agreement.get("cwe") == "disagreement" for v in verdicts),
+                "manual_review_recommended": sum(v.manual_review_recommended for v in verdicts)}),
+            AgentResult(self.asvs_writer.name, "success", len(verdicts), {
+                "asvs_version": "5.0.0", "mapped_findings": sum(bool(v.asvs_mappings) for v in verdicts),
+                "unmapped_findings_require_manual_review": sum(not v.asvs_mappings for v in verdicts)}),
         ]
-        report["orchestration"] = [stage.to_dict() for stage in stages]
+        stage_records = [stage.to_dict() for stage in stages]
+        report = report_json(verdicts, execution=execution, orchestration=stage_records,
+                             deduplication=deduplication)
+        markdown = report_markdown(verdicts, execution=execution, orchestration=stage_records,
+                                   deduplication=deduplication)
         LOGGER.info("Orchestration SAST terminée: %d verdicts", len(verdicts))
         return OrchestrationResult(groups, verdicts, report, markdown, stages)
 

@@ -28,7 +28,7 @@ Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à l
 
 **Pourquoi fusionner les analyseurs ?** Ils ont des règles et des forces différentes. Sur Benchmark, la fusion a trouvé 33 cas positifs supplémentaires par rapport à CodeQL, mais elle a aussi ajouté des faux positifs.
 
-**Que signifie “confiance élevée” ?** C'est un indicateur de qualité du rapprochement, pas une probabilité. Un même emplacement seul n'établit pas l'indépendance des outils; le rapport distingue les sources, empreintes et limites de corroboration.
+**Que signifie “confiance élevée” ?** C'est un indicateur de corroboration selon des critères explicites (outils distincts, CWE concordants, empreinte commune et preuves suffisantes), pas une probabilité ni une preuve d'exploitabilité. Toute alerte reste à confirmer par une personne.
 
 **Où se trouve la partie IA ?** Les quatre étapes d'arbitrage de base sont déterministes pour garder un résultat stable. Un cinquième agent utilise le modèle Gemini 3.8 Flash via l'API Gemini pour commenter un constat choisi et proposer une liste de vérifications. Il ne remplace pas les règles ni l'analyste.
 
@@ -42,6 +42,6 @@ Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à l
 
 **Pourquoi la fusion augmente-t-elle aussi les faux positifs ?** Elle ajoute des constats trouvés par l'un ou l'autre analyseur. Sur cette exécution Benchmark, le rappel passe de 25,22 % pour CodeQL à 32,52 % en fusion, mais les faux positifs passent de 150 à 193. La valeur de la fusion dépend du coût du triage.
 
-**Que se passe-t-il si un outil échoue ?** Son statut, code de sortie et diagnostic sont présents dans le rapport. L'échec ne devient pas un score sans vulnérabilité et le CLI retourne un code d'erreur.
+**Que se passe-t-il si un outil échoue ?** Son statut, opération (scan/import), version, durée, code de sortie et diagnostic sont présents dans les rapports JSON et Markdown. L'échec ne devient pas un score sans vulnérabilité et le CLI retourne un code d'erreur.
 
 **Pourquoi Juliet n'est-il pas évalué en entier ?** Le prototype sait maintenant inventorier `bad()`/`good*()` dans un même fichier et comparer les alertes à leur ligne et CWE. Les analyses réalisées ici restent limitées au sous-ensemble explicitement étiqueté; scanner puis scorer toute la suite prendrait davantage de temps et devrait être présenté séparément.

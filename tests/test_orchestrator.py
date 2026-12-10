@@ -28,6 +28,23 @@ def test_pipeline_handles_no_findings_without_claiming_compliance():
     assert "ne constitue pas une preuve" in result.markdown
 
 
+def test_report_keeps_import_operation_and_stage_summaries_consistent():
+    findings = [Finding("Semgrep", "rule", "unsafe input", "HIGH", "src/a.py", 7,
+                        ["CWE-89"], "MEDIUM")]
+    execution = {"Semgrep": {"tool": "Semgrep", "operation": "import", "status": "imported",
+                             "version": "1.test", "duration_seconds": 0.12,
+                             "finding_count": 1, "exit_code": None}}
+    result = SASTOrchestrator().run(findings, execution=execution)
+    assert result.stages[0].status == "imported"
+    assert result.report["execution"]["Semgrep"]["operation"] == "import"
+    assert result.report["orchestration"][0]["operation"] == "import"
+    assert result.report["deduplication"]["input_findings"] == 1
+    assert result.report["deduplication"]["unique_findings"] == 1
+    assert "opération import" in result.markdown
+    assert "Lanceur-Analyseurs" in result.markdown
+    assert "éléments fusionnés : **0**" in result.markdown
+
+
 def test_run_source_connects_launcher_to_all_downstream_agents(monkeypatch, tmp_path):
     def fake_parallel(self, source, **kwargs):
         return {

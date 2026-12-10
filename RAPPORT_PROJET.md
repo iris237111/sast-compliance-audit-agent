@@ -34,8 +34,8 @@ Semgrep / CodeQL ─┐
 Le système utilise quatre agents spécialisés déterministes, coordonnés par `SASTOrchestrator`. L'API `run_source` demande l'exécution parallèle de Semgrep et CodeQL puis alimente chaque étape avec le modèle commun `Finding`. L'API `run` accepte aussi des rapports déjà importés. Chaque résultat d'analyseur contient un statut explicite; une défaillance ne devient jamais un rapport vide de réussite.
 
 - **Lanceur-Analyseurs** : accepte JSON/SARIF et exécute les outils avec des tableaux d'arguments, sans shell, délai maximal, versions, codes retour et diagnostics bornés.
-- **Déduplicateur** : rapproche les empreintes exactes, puis le chemin normalisé, l'emplacement et CWE; les lignes proches exigent aussi CWE commun et messages suffisamment similaires. Il conserve les preuves, la raison et un identifiant stable.
-- **Évaluateur-Sévérité** : prend le maximum des sévérités normalisées, y compris un score numérique transmis comme chaîne; conserve les valeurs par outil, les désaccords et la justification. La confiance reste distincte et ne représente pas une probabilité.
+- **Déduplicateur** : rapproche les empreintes exactes, puis le chemin normalisé, l'emplacement et CWE; les lignes proches exigent aussi CWE commun et messages suffisamment similaires. Les traces source/sink disponibles dans Semgrep/SARIF contribuent à empêcher des fusions contradictoires. Les conflits CWE au même emplacement, flux incompatibles et similarités juste sous le seuil sont reportés comme rapprochements incertains, sans fusion. Il conserve les preuves, la raison et un identifiant stable.
+- **Évaluateur-Sévérité** : prend le maximum des sévérités normalisées, y compris un score numérique transmis comme chaîne; conserve les verdicts et confiances d'origine par analyseur, qualifie la qualité des preuves, expose les désaccords et justifie séparément la confiance. Une confiance élevée traduit uniquement une corroboration définie par les règles; elle n'est ni probabilité ni preuve d'exploitabilité. Chaque alerte est marquée pour revue manuelle.
 - **Rédacteur-ASVS** : consulte un catalogue séparé, versionné 5.0.0, avec candidats vérifiés CWE-22, CWE-78, CWE-79, CWE-89, CWE-307, CWE-502, CWE-521, CWE-611 et CWE-918; distingue les mappings directs des mappings contextuels. Les faiblesses crypto génériques et les faiblesses d'authentification génériques restent non mappées et nécessitent une revue manuelle.
 
 Ces quatre étapes assurent une référence reproductible. En complément, l'interface propose un **agent IA de triage** : il examine les métadonnées d'un seul constat et fournit un résumé, un niveau de preuve indicatif et des vérifications suggérées. L'agent est explicitement appelé par le bouton de revue, ne reçoit pas le code source, et ne peut pas remplacer le verdict ni réduire la sévérité calculée.
@@ -48,11 +48,11 @@ Semgrep fournit un JSON; CodeQL fournit SARIF. Les sorties sont un rapport Markd
 
 ## 5. Règle d'arbitrage
 
-1. Normaliser sévérité, chemin, CWE, emplacement et empreintes disponibles.
-2. Rapprocher une empreinte identique; sinon même chemin/emplacement avec CWE commun (ou règle normalisée lorsque CWE absent); pour une petite différence de ligne, exiger CWE commun et similitude de message configurée. Chaque paire d'un groupe doit satisfaire une condition de rapprochement.
-3. Retenir la sévérité maximale du groupe et conserver les valeurs originales par outil.
-4. Évaluer séparément le niveau de corroboration en tenant compte des sources distinctes et de la qualité déclarée de leurs résultats.
-5. Conserver chaque preuve, l'identifiant stable, la raison de fusion et tout désaccord dans le rapport.
+1. Normaliser sévérité, chemin, CWE, emplacement, empreintes et traces source/sink disponibles.
+2. Écarter une fusion si les CWE ou les points source/sink disponibles sont incompatibles. Sinon, rapprocher une empreinte identique; à défaut, même chemin/emplacement avec CWE commun (ou règle normalisée lorsque CWE absent); pour une petite différence de ligne, exiger CWE commun et similitude de message configurée. Les matches incertains sont laissés séparés et exposés.
+3. Retenir la sévérité maximale du groupe sans jamais l'abaisser et conserver chaque verdict original par outil.
+4. Évaluer séparément la qualité des preuves, les accords de sévérité/CWE et le niveau indicatif de confiance. Un désaccord, des éléments incomplets ou une faible confiance déclenchent une justification de revue humaine.
+5. Conserver chaque preuve brute, l'identifiant stable, la raison de fusion, les matches incertains et les métadonnées d'exécution/import dans les rapports JSON et Markdown.
 
 Cette politique privilégie la prudence : un outil ne peut pas annuler silencieusement un résultat plus sévère d'un autre outil. Une validation humaine reste nécessaire.
 

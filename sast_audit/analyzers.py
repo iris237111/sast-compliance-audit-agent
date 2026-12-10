@@ -35,6 +35,7 @@ class AnalyzerExecution:
     error: str = ""
     stdout: str = ""
     stderr: str = ""
+    operation: str = "scan"
 
     @property
     def finding_count(self) -> int:
@@ -45,6 +46,7 @@ class AnalyzerExecution:
         result: dict[str, Any] = {
             "tool": self.tool,
             "status": self.status,
+            "operation": self.operation,
             "command": self.command,
             "commands": self.commands or ([self.command] if self.command else []),
             "version": self.version,
@@ -142,7 +144,12 @@ def _parse_normalized_findings(data: dict[str, Any], source_root: str | Path | N
             cwes = item.get("cwes", [])
             fingerprints = item.get("fingerprints", {})
             raw_evidence = item.get("raw_evidence", {})
-            if not isinstance(cwes, list) or not isinstance(fingerprints, dict) or not isinstance(raw_evidence, dict):
+            source_locations = item.get("source_locations", [])
+            sink_locations = item.get("sink_locations", [])
+            if (not isinstance(cwes, list) or not isinstance(fingerprints, dict)
+                    or not isinstance(raw_evidence, dict)
+                    or not isinstance(source_locations, list) or not isinstance(sink_locations, list)
+                    or not all(isinstance(location, dict) for location in source_locations + sink_locations)):
                 raise ValueError(f"Preuve #{evidence_index} du constat #{index}: CWE, fingerprints ou raw_evidence invalides.")
             findings.append(Finding(
                 tool=tool, rule_id=rule_id, message=str(item.get("message") or rule_id),
@@ -154,6 +161,7 @@ def _parse_normalized_findings(data: dict[str, Any], source_root: str | Path | N
                 asvs_candidates=[str(value) for value in item.get("asvs_candidates", [])]
                 if isinstance(item.get("asvs_candidates", []), list) else [],
                 raw_evidence=raw_evidence,
+                source_locations=source_locations, sink_locations=sink_locations,
             ))
     return findings
 
@@ -180,9 +188,9 @@ class AnalyzerLauncherAgent:
                 findings = _parse_normalized_findings(data, source_root)
             else:
                 raise ValueError("attendu 'results' (Semgrep brut) ou 'findings' (rapport projet normalisé).")
-            return AnalyzerExecution("Semgrep", "imported", findings=findings)
+            return AnalyzerExecution("Semgrep", "imported", findings=findings, operation="import")
         except (TypeError, ValueError) as exc:
-            return AnalyzerExecution("Semgrep", "failed", error=f"Rapport invalide: {exc}")
+            return AnalyzerExecution("Semgrep", "failed", error=f"Rapport invalide: {exc}", operation="import")
 
     def import_codeql(self, data: dict[str, Any], source_root: str | Path | None = None) -> AnalyzerExecution:
         try:
@@ -194,9 +202,9 @@ class AnalyzerLauncherAgent:
                 findings = _parse_normalized_findings(data, source_root)
             else:
                 raise ValueError("attendu 'runs' (SARIF) ou 'findings' (rapport projet normalisé).")
-            return AnalyzerExecution("CodeQL", "imported", findings=findings)
+            return AnalyzerExecution("CodeQL", "imported", findings=findings, operation="import")
         except (TypeError, ValueError) as exc:
-            return AnalyzerExecution("CodeQL", "failed", error=f"Rapport SARIF invalide: {exc}")
+            return AnalyzerExecution("CodeQL", "failed", error=f"Rapport SARIF invalide: {exc}", operation="import")
 
     def _version(self, tool: str, executable: str) -> str:
         return _tool_version(executable, tool)
