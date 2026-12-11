@@ -33,12 +33,12 @@ def test_distribution_panel_escapes_labels_and_shows_real_counts():
     assert "<span class='bar-value'>2</span>" in panel
 
 
-def test_cyberwatch_theme_tokens_and_reduced_motion_are_centralized():
+def test_product_theme_tokens_responsive_layout_and_reduced_motion_are_centralized():
     css = (Path(__file__).parents[1] / "sast_audit" / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert "--bg:#050A0C" in css
-    assert "--orange:#FF5A1F" in css
-    assert "prefers-reduced-motion:reduce" in css
-    assert "@media(max-width:800px)" in css
+    assert "--bg: #050A0C" in css
+    assert "--orange: #FF5A1F" in css
+    assert "prefers-reduced-motion: reduce" in css
+    assert "@media (max-width: 800px)" in css
 
 
 class Upload:

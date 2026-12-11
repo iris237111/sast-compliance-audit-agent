@@ -19,5 +19,6 @@ def run() -> None:
     constats = st.Page(str(pages / "findings.py"), title="Constats", icon=":material/rule:")
     methode = st.Page(str(pages / "method.py"), title="Agents & méthode", icon=":material/hub:")
     rapports = st.Page(str(pages / "reports.py"), title="Rapports", icon=":material/description:")
-    page = st.navigation([accueil, atelier, constats, methode, rapports], position="top", expanded=False)
+    evaluation = st.Page(str(pages / "evaluation.py"), title="Évaluation & Benchmarks", icon=":material/monitoring:")
+    page = st.navigation([accueil, atelier, constats, evaluation, methode, rapports], position="top", expanded=False)
     page.run()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import json
 from pathlib import Path
 import sys
 import uuid
@@ -13,7 +14,7 @@ from sast_audit.cli import _demo
 from sast_audit.core import Finding
 from sast_audit.orchestrator import SASTOrchestrator
 from sast_audit.webapp import _findings_from_scan, _read_upload
-from sast_audit.ui.components import header, masthead, pipeline, set_run
+from sast_audit.ui.components import clear_audit, get_audit, header, masthead, pipeline, render_agent_execution, set_run, store_result
 
 LOGGER = logging.getLogger(__name__)
 
@@ -31,19 +32,24 @@ def _render_import() -> None:
     semgrep = semgrep_col.file_uploader("Semgrep · JSON brut", type=["json"], key="semgrep-upload")
     codeql = codeql_col.file_uploader("CodeQL · SARIF", type=["sarif", "json"], key="codeql-upload")
     if st.button("Importer et arbitrer", type="primary", key="import-reports", disabled=not (semgrep or codeql)):
+        clear_audit(st)
         findings: list[Finding] = []
         execution = {}
+        raw_reports = {}
         try:
             if semgrep is not None:
-                findings.extend(_read_upload(semgrep, "semgrep"))
-                execution["Semgrep"] = {"status": "imported", "source": semgrep.name, "finding_count": len(findings)}
+                raw_reports["Semgrep"] = json.loads(semgrep.getvalue().decode("utf-8-sig"))
+                parsed = _read_upload(semgrep, "semgrep")
+                findings.extend(parsed)
+                execution["Semgrep"] = {"tool": "Semgrep", "status": "imported", "operation": "import", "source": semgrep.name, "version": None, "duration_seconds": None, "finding_count": len(parsed)}
             if codeql is not None:
+                raw_reports["CodeQL"] = json.loads(codeql.getvalue().decode("utf-8-sig"))
                 parsed = _read_upload(codeql, "sarif")
                 findings.extend(parsed)
-                execution["CodeQL"] = {"status": "imported", "source": codeql.name, "finding_count": len(parsed)}
-            set_run(st, "IMPORT · JSON / SARIF", findings, execution)
+                execution["CodeQL"] = {"tool": "CodeQL", "status": "imported", "operation": "import", "source": codeql.name, "version": None, "duration_seconds": None, "finding_count": len(parsed)}
+            set_run(st, "IMPORT · JSON / SARIF", findings, execution, mode="import", raw_reports=raw_reports)
             st.success(f"{len(findings)} constat(s) normalisé(s). Ouvre Constats pour examiner l’arbitrage.")
-        except ValueError as exc:
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             st.error(str(exc))
 
 
@@ -57,6 +63,7 @@ def _render_local_scan() -> None:
         submitted = st.form_submit_button("Lancer Semgrep + CodeQL  +", type="primary", width="content")
     st.caption("Semgrep applique le fichier de règles choisi; CodeQL crée une base temporaire unique pour ce scan.")
     if submitted:
+        clear_audit(st)
         semgrep_candidate = Path(sys.executable).resolve().parent / "semgrep.exe"
         semgrep_executable = str(semgrep_candidate) if semgrep_candidate.is_file() else "semgrep"
         codeql_candidate = Path("data/codeql/codeql/codeql.exe")
@@ -69,13 +76,22 @@ def _render_local_scan() -> None:
                     semgrep_config=config.strip() or "auto", semgrep_executable=semgrep_executable,
                     codeql_executable=codeql_executable,
                 )
-            set_run(st, "SCAN · SEMGREP / CODEQL", _findings_from_scan(scan), scan.report.get("execution", {}))
-            st.success("Scan terminé. Les statuts réels des deux analyseurs sont enregistrés ci-dessous.")
+            audit = store_result(st, scan, mode="scan", label="SCAN LOCAL · SEMGREP / CODEQL")
+            if audit["status"] == "partial":
+                st.warning("Analyse partielle : un analyseur a échoué. Les résultats de l’autre sont conservés et exportables.")
+            elif audit["status"] == "failed":
+                st.error("Les deux analyseurs ont échoué. L’audit n’est pas considéré comme réussi.")
+            elif not audit["verdicts"]:
+                st.success("Analyse terminée sans constat détecté. Cela ne prouve pas que le dépôt est exempt de vulnérabilités.")
+            else:
+                st.success("Analyse terminée. Les statuts réels des analyseurs sont enregistrés ci-dessous.")
         except (OSError, ValueError, RuntimeError) as exc:
             LOGGER.exception("Échec de l'analyse SAST locale")
+            set_run(st, "ÉCHEC · SCAN LOCAL", [], mode="scan", raw_reports={"error": str(exc)}, warnings=[str(exc)])
             st.error(f"Impossible de lancer le scan : {exc}")
         except Exception as exc:
             LOGGER.exception("Erreur inattendue pendant l'analyse SAST locale")
+            set_run(st, "ÉCHEC · SCAN LOCAL", [], mode="scan", raw_reports={"error": f"{type(exc).__name__}: {exc}"}, warnings=[str(exc)])
             st.error(f"Erreur inattendue ({type(exc).__name__}). Consulte les dernières lignes du terminal pour le diagnostic.")
 
 
@@ -103,4 +119,6 @@ def main() -> None:
                 count = detail.get("finding_count", "?")
                 message = f"{name} · {status} · {count} constat(s) · {source}"
                 st.error(message) if status == "failed" else st.success(message)
+    if get_audit(st):
+        render_agent_execution(st)
 main()

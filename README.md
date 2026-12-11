@@ -14,14 +14,14 @@ Ouvre ensuite `build/demo/report.md`. La démo ne nécessite ni Semgrep, ni Code
 
 ## Interface graphique facultative
 
-Le programme en ligne de commande reste disponible. L’interface Streamlit propose cinq pages : Accueil, Atelier d’analyse, Constats, Agents & méthode et Rapports. Depuis l’atelier, lance une démo, importe un JSON Semgrep / SARIF CodeQL ou exécute localement les analyseurs installés. Les résultats sont conservés entre les pages pendant la session.
+Le programme en ligne de commande reste disponible. L’interface Streamlit propose six pages : Accueil, Atelier d’analyse, Constats, Évaluation & Benchmarks, Agents & méthode et Rapports. Depuis l’atelier, lance une démo, importe un JSON Semgrep / SARIF CodeQL ou exécute localement les analyseurs installés. Le résultat complet de l’orchestrateur est conservé dans un audit de session partagé entre les pages, y compris les scans sans constat et les exécutions partielles ou échouées.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install "streamlit>=1.50"
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-La page d’accueil présente le pipeline et donne accès à chaque service. La démo est explicitement marquée comme exemple; elle n’exécute pas les scanners. La page **Constats** fournit une file filtrable par sévérité, analyseur, CWE et texte, puis affiche le détail du verdict, les preuves d’origine, l’arbitrage, la déduplication, la confiance et les références ASVS candidates. Les rapports Markdown et JSON sont disponibles dans **Rapports**. Les quatre agents sont des étapes déterministes spécialisées; l’avis Groq est facultatif et ne modifie pas le verdict. Une alerte SAST demande une confirmation humaine et une piste ASVS ne constitue pas une certification.
+La page d’accueil présente le pipeline et donne accès à chaque service. La démo est explicitement marquée comme exemple; elle n’exécute pas les scanners. La page **Constats** fournit une file filtrable par sévérité, analyseur, CWE et texte, puis affiche le détail du verdict, les preuves d’origine, l’arbitrage, la déduplication, la confiance et les références ASVS candidates. **Évaluation & Benchmarks** charge les résultats présents dans les fichiers du dépôt, sépare les résultats historiques, les fixtures simulées et l’exécution archivée sur deux cas, et indique les périmètres mesurés. Les rapports Markdown et JSON sont disponibles dans **Rapports** pour les audits avec constats, sans constat, partiels et échoués. Les quatre agents sont des étapes déterministes spécialisées; l’avis Groq est facultatif et ne modifie pas le verdict. Une alerte SAST demande une confirmation humaine et une piste ASVS ne constitue pas une certification.
 
 Pour analyser un dépôt depuis l’interface, ouvre **Atelier d’analyse → Scanner un dépôt**. Semgrep et CodeQL doivent être installés et accessibles sur la machine. Les résultats réels des outils s’affichent dans l’état d’exécution; une erreur d’un analyseur n’est pas présentée comme un scan réussi.
 
