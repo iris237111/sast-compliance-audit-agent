@@ -1,6 +1,6 @@
-"""Point d'entrée Streamlit facultatif pour le prototype SAST."""
-from sast_audit.webapp import main
+"""Routeur Streamlit multipage du projet SAST."""
+from sast_audit.ui.navigation import run
 
 
 if __name__ == "__main__":
-    main()
+    run()

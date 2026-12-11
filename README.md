@@ -14,14 +14,16 @@ Ouvre ensuite `build/demo/report.md`. La démo ne nécessite ni Semgrep, ni Code
 
 ## Interface graphique facultative
 
-Le programme en ligne de commande reste disponible. Pour utiliser aussi une interface graphique dans le navigateur, installe l'option UI puis lance Streamlit :
+Le programme en ligne de commande reste disponible. L’interface Streamlit propose cinq pages : Accueil, Atelier d’analyse, Constats, Agents & méthode et Rapports. Depuis l’atelier, lance une démo, importe un JSON Semgrep / SARIF CodeQL ou exécute localement les analyseurs installés. Les résultats sont conservés entre les pages pendant la session.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install "streamlit>=1.50"
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-La page démarre en mode démo. Dans **Importer des rapports**, tu peux charger le JSON de Semgrep, le SARIF de CodeQL, ou les deux. La page organise les résultats en une file de triage à deux panneaux : liste filtrable à gauche et détail explicable à droite. Les filtres couvrent la sévérité, l'analyseur et une recherche texte; le tableau indique fichier, ligne, CWE et source. Les rapports Markdown et JSON sont téléchargeables. L'interface s'inspire des workflows de triage et de déduplication de DefectDojo et des filtres d'alertes de GitHub Code Scanning. Elle ne remplace pas les outils : pour lancer les scanners sur du code, utilise les commandes CLI décrites plus bas, puis importe leurs résultats dans la page.
+La page d’accueil présente le pipeline et donne accès à chaque service. La démo est explicitement marquée comme exemple; elle n’exécute pas les scanners. La page **Constats** fournit une file filtrable par sévérité, analyseur, CWE et texte, puis affiche le détail du verdict, les preuves d’origine, l’arbitrage, la déduplication, la confiance et les références ASVS candidates. Les rapports Markdown et JSON sont disponibles dans **Rapports**. Les quatre agents sont des étapes déterministes spécialisées; l’avis Groq est facultatif et ne modifie pas le verdict. Une alerte SAST demande une confirmation humaine et une piste ASVS ne constitue pas une certification.
+
+Pour analyser un dépôt depuis l’interface, ouvre **Atelier d’analyse → Scanner un dépôt**. Semgrep et CodeQL doivent être installés et accessibles sur la machine. Les résultats réels des outils s’affichent dans l’état d’exécution; une erreur d’un analyseur n’est pas présentée comme un scan réussi.
 
 ## Démonstration avec Semgrep installé
 

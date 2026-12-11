@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from sast_audit.core import Finding, FindingGroup
-from sast_audit.webapp import MAX_REPORT_UPLOAD_BYTES, _findings_from_scan, _read_upload, _run_label
+from sast_audit.webapp import MAX_REPORT_UPLOAD_BYTES, _distribution_panel, _findings_from_scan, _read_upload, _run_label
 
 
 @pytest.mark.parametrize(("mode", "expected"), [
-    ("Démo", "DEMO · EXEMPLE"),
+    ("Démo", "DÉMO · EXEMPLE"),
     ("Importer des rapports", "IMPORT · JSON / SARIF"),
     ("Analyser un dépôt", "SCAN · SEMGREP / CODEQL"),
 ])
@@ -22,6 +23,22 @@ def test_scan_groups_are_flattened_as_findings_for_the_ui():
     second = Finding("CodeQL", "rule-b", "message", "MEDIUM", "app.py", 10)
     scan = type("ScanResult", (), {"groups": [FindingGroup("group-1", [first, second])]})()
     assert _findings_from_scan(scan) == [first, second]
+
+
+def test_distribution_panel_escapes_labels_and_shows_real_counts():
+    panel = _distribution_panel("Weaknesses", "Actual findings", [("<script>", 2, "var(--violet)")])
+    assert "&lt;script&gt;" in panel
+    assert "<script>" not in panel
+    assert "width:100%" in panel
+    assert "<span class='bar-value'>2</span>" in panel
+
+
+def test_cyberwatch_theme_tokens_and_reduced_motion_are_centralized():
+    css = (Path(__file__).parents[1] / "sast_audit" / "ui" / "theme.py").read_text(encoding="utf-8")
+    assert "--bg:#050A0C" in css
+    assert "--orange:#FF5A1F" in css
+    assert "prefers-reduced-motion:reduce" in css
+    assert "@media(max-width:800px)" in css
 
 
 class Upload:

@@ -3,3 +3,11 @@ maxUploadSize = 20
 
 [client]
 showErrorDetails = "none"
+
+[theme]
+base = "dark"
+primaryColor = "#FF5A1F"
+backgroundColor = "#050A0C"
+secondaryBackgroundColor = "#0D1315"
+textColor = "#F4F1EC"
+font = "sans serif"
