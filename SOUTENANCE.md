@@ -6,11 +6,11 @@
 
 J'ai évalué les outils sur OWASP Benchmark Python. La fusion obtient un F1 de 37,12 %, contre 31,84 % pour CodeQL seul et 20,53 % pour Semgrep seul. Elle augmente le rappel à 32,52 %, avec 193 faux positifs : elle capte plus de cas, mais demande davantage de triage. Sur un sous-ensemble explicitement étiqueté de Juliet Java, Semgrep a détecté 82 cas positifs sur 750 et CodeQL n'a pas produit d'alerte avec le CWE attendu dans cette sélection. Cette mesure Juliet est limitée aux fichiers `_bad`/`_good`, pas à toute la suite.
 
-« J'ai aussi ajouté un agent IA de triage facultatif via Gemini. Quand l'utilisateur clique sur le bouton, il reçoit les métadonnées d'un seul constat, puis renvoie une explication structurée et des vérifications suggérées. Il ne reçoit pas le code source et ne change pas l'arbitrage déterministe. Si la clé API n'est pas configurée, le reste du prototype continue de fonctionner.
+« J'ai aussi ajouté un agent IA de triage facultatif via Groq. Quand l'utilisateur clique sur le bouton, il reçoit les métadonnées d'un seul constat, puis renvoie une explication structurée et des vérifications suggérées. Il ne reçoit pas le code source et ne change pas l'arbitrage déterministe. Une seule requête est faite par clic avec une sortie plafonnée à 800 tokens. Si la clé API n'est pas configurée, le reste du prototype continue de fonctionner.
 
 Le système ne certifie pas une application conforme à ASVS : les références sont des pistes de revue, et les benchmarks synthétiques ne prédisent pas exactement le résultat sur un projet réel. L'évaluateur Juliet sait repérer des variantes `bad()` et `good*()` dans un même fichier; les chiffres présentés restent ceux du sous-ensemble analysé, pas une analyse exhaustive des 46 793 fichiers du corpus local. »
 
-**État du test API Gemini :** le modèle configuré apparaît dans la documentation officielle, mais le dernier appel réel de contrôle a reçu HTTP 503 après les relances. Ne pas présenter la revue Gemini comme validée tant qu'un appel réel ne réussit pas.
+**État du test API Groq :** l'intégration est testée avec des réponses simulées. Aucun appel réel Groq n'a été envoyé; ne pas la présenter comme validée tant qu'un test depuis le compte utilisateur ne réussit pas. Le compte doit rester sur le palier gratuit pour éviter tout frais; les limites gratuites s'appliquent.
 
 ## Démonstration locale
 
@@ -22,7 +22,7 @@ python -m sast_audit.cli demo --out build/demo
 
 Ouvrir ensuite `build/demo/report.md`. Préciser que cette commande utilise des constats d'exemple. En option, l'interface graphique se lance avec `python -m streamlit run app.py`; elle démarre sur la même démonstration et peut importer les rapports d'analyseurs. Les résultats réels de référence et les commandes complètes se trouvent dans [RESULTATS_BENCHMARK.md](RESULTATS_BENCHMARK.md) et [RESULTATS_JULIET.md](RESULTATS_JULIET.md).
 
-Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à la racine avant le lancement, puis sélectionner un constat et cliquer sur **Demander l'avis de l'agent IA**. Ne pas montrer ni envoyer la clé API.
+Pour présenter l'agent IA, ajouter `GROQ_API_KEY` dans le fichier `.env` à la racine avant le lancement, puis sélectionner un constat et cliquer sur **Demander l'avis de l'agent IA**. Ne pas montrer ni envoyer la clé API. Garder le compte Groq sur le palier gratuit; l'application n'ajoute aucun paiement.
 
 ## Questions possibles
 
@@ -30,9 +30,9 @@ Pour présenter l'agent IA, ajouter `GEMINI_API_KEY` dans le fichier `.env` à l
 
 **Que signifie “confiance élevée” ?** C'est un indicateur exigeant : plusieurs outils, sévérité et CWE concordants, empreinte partagée et traces source/sink disponibles. Un désaccord de sévérité la plafonne à MEDIUM; des preuves manquantes, CWE incompatibles ou confiance source faible/inconnue peuvent la faire passer à LOW. Ce n'est pas une probabilité ni une preuve d'exploitabilité; toute alerte reste à confirmer par une personne.
 
-**Où se trouve la partie IA ?** Les quatre étapes d'arbitrage de base sont déterministes pour garder un résultat stable. Un cinquième agent utilise le modèle Gemini 3.8 Flash via l'API Gemini pour commenter un constat choisi et proposer une liste de vérifications. Il ne remplace pas les règles ni l'analyste.
+**Où se trouve la partie IA ?** Les quatre étapes d'arbitrage de base sont déterministes pour garder un résultat stable. Un réviseur Groq optionnel commente un constat choisi et propose une liste de vérifications. Il ne remplace pas les règles ni l'analyste.
 
-**Pourquoi ce modèle ?** `gemini-3.8-flash` est actuellement listé dans la documentation des modèles Gemini API et est configuré avec l'endpoint `generateContent`. L'API reste facultative et dépend de la clé et des permissions du projet. Ne présenter une requête comme validée qu'après un appel réel réussi; le modèle reste configurable via `GEMINI_MODEL`.
+**Pourquoi ce modèle ?** `openai/gpt-oss-20b` est configurable via `GROQ_MODEL`. L'application demande une réponse JSON en mode objet et valide elle-même les champs requis. L'API reste facultative et dépend des limites du compte. Une requête minimale a été validée depuis PowerShell; la revue complète doit aussi être essayée depuis l'interface.
 
 **Pourquoi garder le niveau de sévérité maximal ?** Pour éviter qu'un outil fasse disparaître un signal plus grave. Les résultats discordants restent visibles et doivent être examinés.
 

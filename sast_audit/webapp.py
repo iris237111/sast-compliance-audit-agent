@@ -65,6 +65,23 @@ def _finding_rows(verdicts: list[Verdict]) -> list[dict[str, str]]:
     return rows
 
 
+def _run_label(mode: str) -> str:
+    labels = {
+        "Démo": "DEMO · EXEMPLE",
+        "Importer des rapports": "IMPORT · JSON / SARIF",
+        "Analyser un dépôt": "SCAN · SEMGREP / CODEQL",
+    }
+    try:
+        return labels[mode]
+    except KeyError as exc:
+        raise ValueError(f"Mode d'interface inconnu : {mode}") from exc
+
+
+def _findings_from_scan(scan: Any) -> list[Finding]:
+    """Flatten deduplicated groups for the existing UI arbitration/report view."""
+    return [finding for group in scan.groups for finding in group.findings]
+
+
 def main() -> None:
     try:
         import streamlit as st
@@ -150,14 +167,12 @@ def main() -> None:
         st.divider()
         st.caption("Une alerte SAST reste à confirmer manuellement. Les pistes ASVS ne constituent pas une certification.")
 
+    run_label = _run_label(mode)
     findings: list[Finding] = []
     reports_loaded = False
     analyzer_status: list[tuple[str, str, str]] = []
     if mode == "Démo":
         findings = _demo()
-        run_label = "DEMO · EXEMPLE"
-    elif mode == "Importer des rapports":
-        run_label = "IMPORT · JSON / SARIF"
 
     st.markdown(f"""
     <div class="masthead"><span class="masthead-logo">CA</span><span class="masthead-name">Code Audit</span>
@@ -194,8 +209,7 @@ def main() -> None:
                 st.error(str(exc))
                 return
     else:
-        run_label = "SCAN · SEMGREP / CODEQL"
-        st.markdown("<div class='section-title'>Lancer une analyse locale</div><div class='section-subtitle'>Saisis le dossier du projet. Les outils tourneront sur ta machine; le code source n'est pas envoyé à Gemini par ce scan.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='section-title'>Lancer une analyse locale</div><div class='section-subtitle'>Saisis le dossier du projet. Les outils tourneront sur ta machine; le code source n'est pas envoyé au modèle IA pendant ce scan.</div>", unsafe_allow_html=True)
         source_path = st.text_input("Dossier du projet à analyser", placeholder=r"C:\chemin\vers\mon-projet", key="local-source-path")
         language = st.selectbox("Langage CodeQL", ["python", "java-kotlin", "javascript", "csharp", "cpp", "go", "ruby", "swift"], key="local-codeql-language")
         semgrep_config = st.text_input("Configuration Semgrep", value="semgrep_rules.yml", key="local-semgrep-config")
@@ -217,7 +231,7 @@ def main() -> None:
                         semgrep_executable=semgrep_executable, codeql_executable=codeql_executable,
                     )
                 st.session_state["sast_scan_source"] = source_path
-                st.session_state["sast_scan_findings"] = [item.finding for group in scan.groups for item in group.findings]
+                st.session_state["sast_scan_findings"] = _findings_from_scan(scan)
                 st.session_state["sast_scan_execution"] = scan.report.get("execution", {})
             except (OSError, ValueError, RuntimeError) as exc:
                 st.error(f"Impossible d'orchestrer le scan : {exc}")
@@ -353,11 +367,11 @@ def main() -> None:
                     if evidence.raw_evidence:
                         st.json(evidence.raw_evidence)
             st.markdown("**Revue assistée par IA**")
-            st.caption("Au clic, un seul constat (sans code source ni chemin absolu) est envoyé à l'API Gemini. L'agent fournit un avis; il ne change pas le verdict ni sa sévérité.")
+            st.caption("Au clic, un seul constat (sans code source ni chemin absolu) est envoyé à l'API Groq. Une seule requête, limitée en sortie, est faite; l'agent fournit un avis et ne change ni le verdict ni sa sévérité.")
             identity = _review_key(selected_finding)
             if st.button("Demander l'avis de l'agent IA", key=f"ai-review-{identity}", width="stretch"):
-                if not os.environ.get("GEMINI_API_KEY", "").strip():
-                    st.warning("Clé absente. Ajoute GEMINI_API_KEY dans le fichier .env à la racine, puis redémarre Streamlit.")
+                if not os.environ.get("GROQ_API_KEY", "").strip():
+                    st.warning("Clé absente. Ajoute GROQ_API_KEY dans le fichier .env à la racine, puis redémarre Streamlit.")
                 else:
                     try:
                         with st.spinner("L'agent IA examine les métadonnées du constat…"):

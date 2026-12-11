@@ -25,6 +25,7 @@ def test_semgrep_scan_uses_argument_array_timeout_and_sanitized_env(monkeypatch,
     source.mkdir()
     calls = []
     monkeypatch.setenv("GEMINI_API_KEY", "must-not-reach-scanner")
+    monkeypatch.setenv("GROQ_API_KEY", "must-not-reach-scanner-either")
     monkeypatch.setattr("sast_audit.analyzers._resolve_executable", lambda name: "semgrep.exe")
     def fake_run(command, **kwargs):
         calls.append((command, kwargs))
@@ -39,6 +40,7 @@ def test_semgrep_scan_uses_argument_array_timeout_and_sanitized_env(monkeypatch,
     assert calls[-1][1]["timeout"] == 17
     assert calls[-1][1]["shell"] is False
     assert "GEMINI_API_KEY" not in calls[-1][1]["env"]
+    assert "GROQ_API_KEY" not in calls[-1][1]["env"]
     assert result.to_dict()["commands"] == [result.command]
 
 

@@ -40,7 +40,7 @@
       "--timeout",
       "120",
       "--out",
-      ".\\build\\mini-codeql-report-<unique>"
+      "build/<unique-mini-codeql-report>"
     ]
   },
   "fixture_evaluation": "Metrics score only these two local expected labels and must not be generalized."

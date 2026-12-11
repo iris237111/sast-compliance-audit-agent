@@ -1,6 +1,6 @@
 # Agent de conformité et d'audit de code SAST orchestré
 
-Prototype pédagogique en Python. Le moteur CLI fonctionne sans dépendance Python externe; Streamlit et pytest sont des options. L'orchestrateur enchaîne quatre agents déterministes avec des contrats structurés; un réviseur Gemini facultatif produit un avis séparé. Les données sont normalisées, dédupliquées prudemment, arbitrées sans baisser la sévérité, puis rapportées avec des pistes ASVS 5.0.0 versionnées.
+Prototype pédagogique en Python. Le moteur CLI fonctionne sans dépendance Python externe; Streamlit et pytest sont des options. L'orchestrateur enchaîne quatre agents déterministes avec des contrats structurés; un réviseur Groq facultatif produit un avis séparé. Les données sont normalisées, dédupliquées prudemment, arbitrées sans baisser la sévérité, puis rapportées avec des pistes ASVS 5.0.0 versionnées.
 
 ## Démarrer en deux minutes
 
@@ -121,7 +121,7 @@ Sources / rapports JSON-SARIF
             ▼
  Déduplicateur → Évaluateur-Sévérité → Rédacteur-ASVS → Markdown/JSON
                                                          │
-                          Revue Gemini optionnelle ←─────┘ (avis seulement)
+                          Revue Groq optionnelle ←────────┘ (avis seulement)
 ```
 
 1. **Lanceur-Analyseurs** — importe Semgrep JSON / CodeQL SARIF, ou lance les deux outils en parallèle. Capture statut, code de sortie, durée, version et erreurs; un échec n'est jamais rendu comme une analyse vide réussie.
@@ -129,15 +129,15 @@ Sources / rapports JSON-SARIF
 3. **Évaluateur-Sévérité** — normalise labels et scores CVSS texte ou numérique; conserve la sévérité maximale et expose les verdicts sources, la qualité des preuves, les désaccords sévérité/CWE et une confiance séparée. Un désaccord de sévérité plafonne la confiance à MEDIUM; les éléments incomplets, CWE incompatibles ou confiance source faible/inconnue la réduisent à LOW. HIGH requiert des sévérités et CWE concordants, des empreintes partagées et des traces source/sink complètes de plusieurs outils. Cela n'est ni une probabilité ni une preuve d'exploitabilité. Toute alerte reste à examiner manuellement.
 4. **Rédacteur-ASVS déterministe** — propose des mappings vérifiés pour CWE-22, CWE-78, CWE-79, CWE-89, CWE-90, CWE-307, CWE-643, CWE-502, CWE-521, CWE-611, CWE-918 et CWE-1336. Les candidats directs et contextuels sont distingués; crypto faible générique et authentification générique restent à examiner manuellement faute d'équivalent direct vérifié.
 
-5. **Agent IA de triage (optionnel)** — sur demande explicite dans l'interface, envoie les métadonnées d'un constat à l'API Gemini, demande un avis structuré en français et propose des vérifications à faire. Il n'a pas accès au code source, ne change ni le verdict ni la sévérité, et son avis doit être vérifié par une personne.
+5. **Agent IA de triage (optionnel)** — sur demande explicite dans l'interface, envoie les métadonnées d'un constat à l'API Groq, demande un avis structuré en français et propose des vérifications à faire. Il n'a pas accès au code source, ne change ni le verdict ni la sévérité, et son avis doit être vérifié par une personne.
 
-### Activer l'agent IA Gemini
+### Activer l'agent IA Groq
 
-L'agent utilise par défaut `gemini-3.8-flash` avec l'endpoint `v1beta/models/{model}:generateContent`. Ce modèle est listé comme compatible avec la génération de contenu. Google considère `generateContent` comme une API encore prise en charge, mais recommande désormais Interactions API pour les nouveaux projets. Son activation effective dépend néanmoins de la clé et du projet Google. Lors du dernier contrôle réel de ce projet, l'API a répondu HTTP 503 après ses tentatives; la prise en charge du modèle est vérifiée, mais une revue Gemini réussie n'est pas confirmée. À la racine du projet, copie `.env.example` vers `.env`, puis ouvre `.env` et remplace `PASTE_YOUR_KEY_HERE` par ta clé Gemini. Le fichier `.env` est ignoré par Git :
+L'agent utilise par défaut `openai/gpt-oss-20b`. Il demande une réponse JSON (mode objet), puis valide localement les champs attendus. Il envoie une seule requête par clic, limite la réponse à 800 tokens et n'effectue aucune relance automatique. Pour rester sans frais, conserve ton compte Groq sur le palier gratuit et n'ajoute pas de moyen de paiement/ne passe pas au palier payant; ce projet ne peut pas changer ton palier de compte. Le palier gratuit reste soumis à des limites de débit et peut refuser des demandes lorsqu'elles sont atteintes. Le modèle disponible et les quotas précis peuvent changer; vérifie-les dans Groq Console. À la racine du projet, copie `.env.example` vers `.env`, puis remplace la valeur fictive par ta clé Groq :
 
 ```env
-GEMINI_API_KEY=colle_ta_cle_ici
-GEMINI_MODEL=gemini-3.8-flash
+GROQ_API_KEY=colle_ta_cle_groq_ici
+GROQ_MODEL=openai/gpt-oss-20b
 ```
 
 Puis démarre Streamlit :
@@ -146,7 +146,7 @@ Puis démarre Streamlit :
 .\.venv\Scripts\python.exe -m streamlit run app.py --server.port 8502
 ```
 
-Dans l'application, sélectionne un constat puis clique **Demander l'avis de l'agent IA**. Aucun appel n'est fait sans ce clic. Les données envoyées comprennent le nom du fichier, la ligne, la règle, le CWE, les références ASVS candidates, la sévérité, les analyseurs et la justification déterministe; ni code source, ni message d'alerte complet, ni chemin absolu ne sont transmis. Ne publie pas `.env` et ne colle pas la clé dans le code source. Les limites d'usage et tarifs éventuels dépendent de ton compte Google AI Studio.
+Dans l'application, sélectionne un constat puis clique **Demander l'avis de l'agent IA**. Aucun appel n'est fait sans ce clic. Les données envoyées comprennent le nom du fichier, la ligne, la règle, le CWE, les références ASVS candidates, la sévérité, les analyseurs et la justification déterministe; ni code source, ni message d'alerte complet, ni chemin absolu ne sont transmis. Ne publie pas `.env` et ne colle pas la clé dans le code source. Groq impose des limites d'usage qui varient selon le modèle et le palier; les tests automatiques utilisent uniquement un faux serveur et ne consomment pas le quota.
 
 ## Limites connues
 
@@ -188,13 +188,15 @@ Installer les dépendances de test dans l'environnement virtuel, puis lancer la 
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Les tests simulent les appels réseau et sous-processus; ils ne requièrent ni clé Gemini ni scan des corpus complets.
+Les tests simulent les appels réseau et sous-processus; ils ne requièrent ni clé Groq ni scan des corpus complets.
 
 ## Sources de référence
 
 - OWASP ASVS 5.0.0 : https://asvs.owasp.org/
-- Gemini API models : https://ai.google.dev/gemini-api/docs/models
-- Gemini API guide and endpoint guidance : https://ai.google.dev/gemini-api/docs
+- Groq supported models : https://console.groq.com/docs/models
+- Groq API reference : https://console.groq.com/docs/api-reference
+- Groq rate limits and free-tier quotas : https://console.groq.com/docs/rate-limits
+- Groq structured outputs : https://console.groq.com/docs/structured-outputs
 - OWASP Benchmark et ses résultats attendus : https://owasp.org/www-project-benchmark/
 - CodeQL CLI : https://docs.github.com/en/code-security/code-scanning/using-codeql-code-scanning-with-your-existing-ci-system/codeql-cli-quickstart
 - Semgrep CLI : https://semgrep.dev/docs/cli-reference

@@ -4,7 +4,24 @@ import json
 
 import pytest
 
-from sast_audit.webapp import MAX_REPORT_UPLOAD_BYTES, _read_upload
+from sast_audit.core import Finding, FindingGroup
+from sast_audit.webapp import MAX_REPORT_UPLOAD_BYTES, _findings_from_scan, _read_upload, _run_label
+
+
+@pytest.mark.parametrize(("mode", "expected"), [
+    ("Démo", "DEMO · EXEMPLE"),
+    ("Importer des rapports", "IMPORT · JSON / SARIF"),
+    ("Analyser un dépôt", "SCAN · SEMGREP / CODEQL"),
+])
+def test_each_workspace_mode_has_a_run_label_before_rendering(mode, expected):
+    assert _run_label(mode) == expected
+
+
+def test_scan_groups_are_flattened_as_findings_for_the_ui():
+    first = Finding("Semgrep", "rule-a", "message", "HIGH", "app.py", 10)
+    second = Finding("CodeQL", "rule-b", "message", "MEDIUM", "app.py", 10)
+    scan = type("ScanResult", (), {"groups": [FindingGroup("group-1", [first, second])]})()
+    assert _findings_from_scan(scan) == [first, second]
 
 
 class Upload:

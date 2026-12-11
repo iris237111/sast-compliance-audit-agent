@@ -62,7 +62,7 @@ class AnalyzerExecution:
 def _process_env() -> dict[str, str]:
     """Do not pass application credentials to scanner child processes."""
     return {key: value for key, value in os.environ.items()
-            if key.upper() not in {"GEMINI_API_KEY", "OPENROUTER_API_KEY"}}
+            if key.upper() not in {"GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"}}
 
 
 def _resolve_executable(name: str) -> str | None:

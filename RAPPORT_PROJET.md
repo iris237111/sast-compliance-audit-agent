@@ -2,7 +2,7 @@
 
 ## 1. Résumé
 
-Ce projet construit un orchestrateur pédagogique qui rassemble les alertes de plusieurs analyseurs statiques (Semgrep et CodeQL), les ramène à un format commun, regroupe les doublons, arbitre la sévérité et produit un rapport lisible assorti de références candidates à OWASP ASVS. Une revue par agent IA via Gemini est disponible à la demande pour expliquer un constat. Le prototype inclut une commande de démonstration et un mécanisme de score sur des résultats étiquetés.
+Ce projet construit un orchestrateur pédagogique qui rassemble les alertes de plusieurs analyseurs statiques (Semgrep et CodeQL), les ramène à un format commun, regroupe les doublons, arbitre la sévérité et produit un rapport lisible assorti de références candidates à OWASP ASVS. Une revue par agent IA via Groq est disponible à la demande pour expliquer un constat. Le prototype inclut une commande de démonstration et un mécanisme de score sur des résultats étiquetés.
 
 ## 2. Problème et objectif
 
@@ -27,7 +27,7 @@ Semgrep / CodeQL ─┐
                   ▼
         Rapports Markdown/JSON
                   │
-          Revue Gemini facultative
+          Revue Groq facultative
           (appel explicite; avis seulement)
 ```
 
@@ -40,7 +40,7 @@ Le système utilise quatre agents spécialisés déterministes, coordonnés par 
 
 Ces quatre étapes assurent une référence reproductible. En complément, l'interface propose un **agent IA de triage** : il examine les métadonnées d'un seul constat et fournit un résumé, un niveau de preuve indicatif et des vérifications suggérées. L'agent est explicitement appelé par le bouton de revue, ne reçoit pas le code source, et ne peut pas remplacer le verdict ni réduire la sévérité calculée.
 
-Le modèle par défaut est `gemini-3.8-flash` via `v1beta/models/{model}:generateContent`; il figure dans la liste officielle Gemini API. `generateContent` reste pris en charge, bien que Google recommande Interactions API pour les nouveaux projets. La clé est lue depuis `GEMINI_API_KEY` dans l'environnement ou le fichier local `.env` (ignoré par Git); elle n'est pas enregistrée dans le dépôt. Lors du contrôle réel de cette révision, une requête synthétique a reçu HTTP 503 après les tentatives de relance : le modèle configuré est reconnu dans la documentation, mais une réponse API réussie n'est pas confirmée. L'appel requiert une connexion Internet et une clé Google AI Studio. Les limites d'usage et tarifs éventuels dépendent du compte et des conditions en vigueur.
+Le modèle par défaut est `openai/gpt-oss-20b`, appelé par l'endpoint de chat-completions compatible OpenAI de Groq. L'application demande une réponse en mode objet JSON, puis valide localement les champs attendus; elle plafonne les complétions à 800 tokens et ne réessaie pas automatiquement une requête. Elle ne transmet pas le code source et n'appelle l'API qu'après action explicite dans l'interface. La clé est lue depuis `GROQ_API_KEY` dans l'environnement ou le fichier local `.env` (ignoré par Git). Pour éviter les frais, l'utilisateur doit rester sur le palier Groq gratuit et ne pas ajouter de moyen de paiement ni passer au palier payant; l'application ne peut ni vérifier ni changer le palier du compte. L'utilisateur a validé depuis PowerShell l'authentification, la présence du modèle et une requête de chat minimale; il reste à valider le bouton de revue dans l'interface avec la requête propre au projet.
 
 ## 4. Formats d'entrée et sorties
 
