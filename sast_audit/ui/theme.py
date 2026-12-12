@@ -38,7 +38,7 @@ body { color: var(--text); }
 [data-testid="stMainBlockContainer"] > * { position: relative; z-index: 1; }
 
 /* Navigation */
-[data-testid="stNavigation"] { background: rgba(8,13,15,.74) !important; border: 1px solid var(--line) !important; border-radius: 12px !important; padding: .28rem .45rem !important; backdrop-filter: blur(14px); }
+[data-testid="stNavigation"] { position: relative; z-index: 20; background: rgba(7,11,13,.98) !important; border: 1px solid var(--line) !important; border-radius: 12px !important; padding: .24rem .38rem !important; backdrop-filter: blur(14px); }
 [data-testid="stNavigation"] a { color: #B7B9B8 !important; font-size: .78rem !important; border-radius: 8px !important; padding: .5rem .7rem !important; }
 [data-testid="stNavigation"] a[aria-current="page"] { color: white !important; background: var(--orange-soft) !important; }
 [data-testid="stNavigation"] a[aria-current="page"]:before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--orange); margin: 0 .4rem .08rem 0; }
@@ -86,6 +86,9 @@ p, li { color: #C2C2BF; line-height: 1.58; }
 .detail-message, .detail-value { font-size: .72rem; line-height: 1.5; color: #C7C6C0; margin: .18rem 0 .55rem; }
 .detail-divider { border-top: 1px solid var(--line); margin: .65rem 0; }
 .rationale-card { padding: .75rem .9rem; margin: .4rem 0; font-size: .72rem; line-height: 1.5; color: #CCC; border-left: 2px solid rgba(255,90,31,.55); }
+.detail-section-label { margin: .9rem 0 .25rem; color: #D3D2CE; font-size: .68rem; font-weight: 720; letter-spacing: .04em; }
+.review-note { padding: .7rem .85rem; margin: .65rem 0; border: 1px solid rgba(231,168,71,.27); border-radius: 9px; background: rgba(231,168,71,.07); color: #D8D2C3; font-size: .69rem; line-height: 1.5; }
+.review-note-title { display: block; margin-bottom: .22rem; color: #E9BC6E; font-size: .61rem; text-transform: uppercase; letter-spacing: .07em; font-weight: 740; }
 .review-card { border-color: rgba(255,90,31,.22); }
 .review-title { font-weight: 730; font-size: .75rem; color: #FFAD88; }
 .review-copy { font-size: .7rem; color: #B7B9B7; margin-top: .35rem; }

@@ -38,7 +38,7 @@ def _original_evidence(verdict) -> None:
         if not evidence:
             st.caption("Aucun objet de preuve détaillé n’a été fourni par les analyseurs.")
             return
-        evidence_cols = st.columns(min(3, len(evidence)), gap="medium")
+        evidence_cols = st.columns(min(2, len(evidence)), gap="medium")
         for index, item in enumerate(evidence):
             with evidence_cols[index % len(evidence_cols)]:
                 st.markdown(
@@ -104,18 +104,21 @@ def _finding_detail(st, verdict) -> None:
         f"<div class='detail-field'>Confiance consolidée</div><div class='detail-value'>{escape(verdict.confidence)} · indicative, non probabiliste</div></div>",
         unsafe_allow_html=True,
     )
-    notes = st.columns(3, gap="medium")
-    for col, title, body in (
-        (notes[0], "Arbitrage", verdict.rationale),
-        (notes[1], "Confiance & preuves", verdict.confidence_rationale),
-        (notes[2], "Déduplication", verdict.dedup_reason),
+    st.markdown("<div class='detail-section-label'>Décision d’arbitrage</div>", unsafe_allow_html=True)
+    for title, body in (
+        ("Sévérité retenue", verdict.rationale),
+        ("Confiance & preuves", verdict.confidence_rationale),
+        ("Déduplication", verdict.dedup_reason),
     ):
-        with col:
-            st.markdown(f"<div class='rationale-card'><strong>{title}</strong><br>{escape(body)}</div>", unsafe_allow_html=True)
-    if verdict.unresolved_disagreement:
-        st.warning(f"Désaccord à examiner : sévérités sources {verdict.original_severities}; CWE : {verdict.scanner_agreement.get('cwe', 'Non disponible')}. La sévérité maximale est conservée.")
+        st.markdown(f"<div class='rationale-card'><strong>{escape(title)}</strong><br>{escape(body)}</div>", unsafe_allow_html=True)
     if verdict.manual_review_recommended:
-        st.warning("Revue humaine recommandée. Une alerte SAST ne confirme pas l’exploitabilité. " + " · ".join(verdict.manual_review_reasons))
+        reasons = [reason for reason in verdict.manual_review_reasons
+                   if "Une alerte SAST n'est pas une preuve d'exploitabilité" not in reason]
+        review = " · ".join(reasons) or "Vérifier le contexte et les preuves avant toute conclusion."
+        st.markdown(
+            "<div class='review-note'><span class='review-note-title'>Revue humaine recommandée</span>"
+            f"<div>{escape(review)}</div></div>", unsafe_allow_html=True,
+        )
     _original_evidence(verdict)
     _asvs_details(verdict)
     _ai_review(st, verdict)
