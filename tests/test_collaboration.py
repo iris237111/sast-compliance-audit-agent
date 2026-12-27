@@ -109,6 +109,12 @@ def test_four_roles_share_observations_and_can_change_delegation(monkeypatch):
     assert "ask_launcher" not in calls[3][1]["actions"]
     assert [e["agent"] for e in result["events"] if e["origin"] == "Groq"] == [
         LAUNCHER, MATCHER, EVALUATOR, EVALUATOR, WRITER]
+    assert result["agent_mode"] == "groq_assisted"
+    assert result["provider"] == "Groq"
+    assert result["model"] == "test-model"
+    assert result["groq_decisions_by_role"] == {
+        LAUNCHER: 1, MATCHER: 1, EVALUATOR: 2, WRITER: 1,
+    }
     assert case == before
     assert run_assisted_review(audit, case.dedup_id, consent=True) is result
     other = next(v for v in audit["verdicts"] if v != case)

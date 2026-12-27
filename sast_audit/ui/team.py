@@ -74,6 +74,10 @@ def show_review(st, audit: dict) -> None:
     if current:
         st.caption(f"Revue sur demande · {review['accepted']} décisions Groq acceptées sur "
                    f"{review['requests']} tentatives. Résultat mémorisé pour cet audit.")
+        if review.get("provider") == "Groq":
+            model = review.get("model") or "modèle configuré"
+            role_counts = " · ".join(f"{role}: {count}" for role, count in review.get("groq_decisions_by_role", {}).items())
+            st.success(f"Mode agentique actif · Groq / {model} · {role_counts}")
         if current["fallback"]:
             st.warning(current["fallback"] + " Les décisions restantes ont été prises localement.")
     elif assisted:

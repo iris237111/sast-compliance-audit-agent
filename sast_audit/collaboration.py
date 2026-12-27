@@ -52,6 +52,7 @@ class GroqPolicy:
     calls: int = 0
     used: int = 0
     failure: str = ""
+    model: str = ""
     progress: Callable[[str, int], None] | None = None
 
     def choose(self, role: str, state: dict, choices: list[str]) -> str | None:
@@ -75,10 +76,12 @@ class GroqPolicy:
             'un objet JSON {"action":"clé"} sans justification ni autre champ.'
         )
         try:
-            value, _ = ai_agent.request_json(
+            value, used_model = ai_agent.request_json(
                 prompt, {"memoire": state, "actions": {k: ACTIONS[k] for k in choices}},
                 timeout=15, max_tokens=MAX_TOKENS, strict=True,
             )
+            if isinstance(used_model, str) and used_model.strip():
+                self.model = used_model.strip()
         except ai_agent.AIReviewError as exc:
             # Never copy a provider response or credentials to session memory or reports.
             status = re.search(r"HTTP \d{3}", str(exc))
@@ -316,12 +319,18 @@ def review_case(verdict: Verdict, execution: dict, *, policy: GroqPolicy | None 
         worker.run(memory, delegated=True)
         SeverityReview.run(memory)
     checks = ReportReview.run(memory)
+    origins = {role: sum(event["agent"] == role and event["origin"] == "Groq"
+                         for event in memory.history) for role in ROLES}
     return {
         "case_id": verdict.dedup_id, "route": memory.route, "feedback": memory.feedback,
         "observations": memory.observations, "events": memory.history, "checks": checks,
         "prior_checks": list(memory.prior),
         "requests": policy.calls if policy else 0, "accepted": policy.used if policy else 0,
         "fallback": policy.failure if policy else "",
+        "agent_mode": "groq_assisted" if policy else "deterministic",
+        "provider": "Groq" if policy and policy.used else "Local",
+        "model": policy.model if policy and policy.model else None,
+        "groq_decisions_by_role": origins,
     }
 
 
@@ -329,6 +338,13 @@ def review_markdown(review: dict) -> str:
     lines = [f"### {review['case_id']} · {ACTIONS[review['route']]}", "",
              f"Réexamen demandé — {ACTIONS.get(review['feedback'], 'Aucun')}",
              f"Décisions Groq acceptées — {review['accepted']} sur {review['requests']} requête(s)."]
+    if review.get("provider") == "Groq":
+        model = review.get("model") or "modèle configuré"
+        lines.append(f"Mode agentique — quatre rôles consultés via Groq ({model}).")
+    elif review.get("agent_mode") == "groq_assisted":
+        lines.append("Mode Groq demandé — aucune décision distante acceptée; relais local.")
+    else:
+        lines.append("Mode déterministe local — aucune décision distante utilisée.")
     if review["fallback"]:
         lines.append(f"Relais local — {review['fallback']}")
     lines.append("")

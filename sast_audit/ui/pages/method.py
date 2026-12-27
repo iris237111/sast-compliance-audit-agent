@@ -26,6 +26,14 @@ def main() -> None:
     audit = get_audit(st)
     if audit:
         display_status(st, audit)
+        assisted = audit.get("assisted_review")
+        if assisted and assisted.get("provider") == "Groq":
+            model = assisted.get("model") or "modèle configuré"
+            accepted = assisted.get("accepted", 0)
+            st.success(f"Revue agentique Groq active · {accepted} décision(s) acceptée(s) · {model}. "
+                       "Les verdicts Semgrep/CodeQL restent déterministes.")
+        elif assisted and assisted.get("fallback"):
+            st.warning("La revue Groq a été relayée localement : " + assisted["fallback"])
     if audit and audit.get("agent_reviews"):
         journal, roles = st.tabs(["Journal de l’audit", "Rôle des agents"])
         with journal:
