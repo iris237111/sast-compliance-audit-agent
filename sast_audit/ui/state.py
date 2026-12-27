@@ -8,6 +8,7 @@ from typing import Any
 import uuid
 
 from ..core import Finding
+from ..collaboration import GroqPolicy, review_case, review_markdown
 from ..orchestrator import OrchestrationResult, SASTOrchestrator
 
 
@@ -82,7 +83,32 @@ def build_audit(
         "report_json": report,
         "report_markdown": markdown,
         "ai_reviews": {},
+        "agent_reviews": {r["case_id"]: r for r in report["collaboration"]},
+        "assisted_review": report.get("assisted_review"),
     }
+
+
+def run_assisted_review(audit: dict[str, Any], case_id: str, *, consent: bool,
+                        progress=None) -> dict:
+    """One explicit assisted case. Navigation and repeated submissions reuse the result."""
+    if not consent:
+        raise ValueError("L’accord est nécessaire pour contacter Groq.")
+    saved = audit.get("assisted_review")
+    if saved:
+        if saved["case_id"] != case_id:
+            raise ValueError("Le budget collectif de cet audit est déjà utilisé.")
+        return saved
+    verdict = next((v for v in audit["verdicts"] if v.dedup_id == case_id), None)
+    if verdict is None:
+        raise ValueError("Ce constat ne fait pas partie de l’audit actif.")
+    if audit.get("assistance_started"):
+        raise ValueError("Cette revue a déjà été lancée. La revue locale reste disponible.")
+    # Reserve before the first call, even if a Streamlit rerun interrupts the worker.
+    audit["assistance_started"] = True
+    result = review_case(verdict, audit["execution"], policy=GroqPolicy(progress=progress),
+                         previous=audit["agent_reviews"][case_id])
+    audit["assisted_review"] = result
+    return result
 
 
 def reports_for(audit: dict[str, Any]) -> tuple[dict[str, Any], str]:
@@ -92,6 +118,9 @@ def reports_for(audit: dict[str, Any]) -> tuple[dict[str, Any], str]:
     if reviews:
         result["ai_reviews"] = list(reviews.values())
     markdown = audit["report_markdown"]
+    if audit.get("assisted_review") and "assisted_review" not in result:
+        result["assisted_review"] = audit["assisted_review"]
+        markdown += "\n\n## Revue collective sur demande\n\n" + review_markdown(audit["assisted_review"])
     for review in reviews.values():
         markdown += (
             f"\n### Avis consultatif · {review.get('rule_id', 'constat')} — "

@@ -1,0 +1,60 @@
+{
+  "dataset": "Juliet Java 1.3",
+  "unit": "cas étiqueté avec correspondance du CWE attendu",
+  "provenance": {
+    "classification": "HISTORICAL_DOCUMENTED_SUMMARY",
+    "execution_date": null,
+    "source": "RESULTATS_JULIET.md",
+    "corpus": "NIST SARD 111",
+    "published_archive_sha256": "d985f4177c2bcd7b03455a05c1c8f2e755f55c9eb250accd052f05f877347e60",
+    "semgrep": "1.188.0",
+    "semgrep_config": "p/security-audit",
+    "codeql": "2.27.4",
+    "language": "java-kotlin",
+    "build_mode": "none",
+    "scope": "750 fichiers positifs et 16 contrôles explicitement étiquetés",
+    "raw_alert_counts": {
+      "Semgrep": 108,
+      "CodeQL": 17
+    },
+    "limitations": "Précision CodeQL indéfinie. Les valeurs numériques nulles de précision et F1 utilisent la convention historique de calcul. Suite complète non évaluée."
+  },
+  "configurations": {
+    "Semgrep": {
+      "cases": 766,
+      "TP": 82,
+      "FP": 0,
+      "TN": 16,
+      "FN": 668,
+      "precision": 1,
+      "precision_defined": true,
+      "recall": 0.1093,
+      "f1": 0.1971,
+      "false_positive_rate": 0
+    },
+    "CodeQL": {
+      "cases": 766,
+      "TP": 0,
+      "FP": 0,
+      "TN": 16,
+      "FN": 750,
+      "precision": 0,
+      "precision_defined": false,
+      "recall": 0,
+      "f1": 0,
+      "false_positive_rate": 0
+    },
+    "Fusion": {
+      "cases": 766,
+      "TP": 82,
+      "FP": 0,
+      "TN": 16,
+      "FN": 668,
+      "precision": 1,
+      "precision_defined": true,
+      "recall": 0.1093,
+      "f1": 0.1971,
+      "false_positive_rate": 0
+    }
+  }
+}

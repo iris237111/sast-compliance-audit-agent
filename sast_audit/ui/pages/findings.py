@@ -6,11 +6,12 @@ import os
 
 import streamlit as st
 
-from sast_audit.ai_agent import AIReviewError, load_project_env, review_finding
-from sast_audit.ui.components import empty_state, get_audit, get_verdicts, header, masthead, pipeline
+from sast_audit.ai_agent import AIReviewError, review_finding
+from sast_audit.ui.components import (
+    LEVELS, badge, display_status, empty_state, fact_list, finding_name, get_audit, header,
+    html, icon, masthead, ordered, scanner_details, section, switch_to, totals,
+)
 from sast_audit.webapp import _review_key
-
-COLORS = {"CRITICAL": "#FF3B30", "HIGH": "#FF5A1F", "MEDIUM": "#FFB020", "LOW": "#3DDC97", "INFO": "#8B9399", "UNKNOWN": "#5F676D"}
 
 
 def _asvs_details(verdict) -> None:
@@ -21,7 +22,7 @@ def _asvs_details(verdict) -> None:
                 st.markdown(f"### {escape(mapping.get('reference', 'Référence absente'))} · {escape(mapping.get('title', 'Titre indisponible'))}")
                 st.markdown(f"**Version :** ASVS {escape(mapping.get('version', 'Non disponible'))} · **Exigence :** {escape(mapping.get('requirement', 'Non disponible'))} · **Type :** {mapping_type} · **CWE :** {escape(mapping.get('cwe', 'Non disponible'))}")
                 st.write(mapping.get("official_description", "Description officielle non disponible."))
-                st.markdown("**Rationnel de la correspondance**")
+                st.markdown("**Pourquoi cette référence ?**")
                 st.write(mapping.get("explanation", "Rationnel non disponible."))
                 st.markdown("**Recommandation de correction**")
                 st.write(mapping.get("remediation", "À déterminer pendant la revue."))
@@ -29,12 +30,12 @@ def _asvs_details(verdict) -> None:
                     st.link_button("Consulter la référence OWASP ASVS", mapping["source"])
         else:
             st.info("Aucune correspondance CWE–ASVS candidate n’a été produite pour ce constat.")
-        st.warning("Une association CWE–ASVS est une piste à vérifier selon le contexte. L’analyse statique seule ne démontre pas la conformité; ce rapport n’est pas une certification ASVS.")
+        st.warning("Une personne doit vérifier cette correspondance dans le contexte du projet avant de conclure à la conformité.")
 
 
 def _original_evidence(verdict) -> None:
     evidence = verdict.evidence
-    with st.expander("Verdicts d’origine · comparaison des analyseurs", expanded=len(evidence) > 1):
+    with st.expander("Alertes d’origine et preuves", expanded=False):
         if not evidence:
             st.caption("Aucun objet de preuve détaillé n’a été fourni par les analyseurs.")
             return
@@ -66,10 +67,10 @@ def _ai_review(st, verdict) -> None:
         return
     store = audit.setdefault("ai_reviews", {})
     identity = f"{audit['audit_id']}-{_review_key(verdict)}"
-    with st.expander("Assistant IA — Avis consultatif (Groq · facultatif)", expanded=identity in store):
-        st.caption("Aucun code source ni preuve brute n’est envoyé. Avec ton accord, Groq reçoit le nom de règle, sévérité, CWE, nom du fichier, ligne, analyseurs et justification d’arbitrage. Ces métadonnées peuvent révéler des informations sur le projet; l’appel exige ton accord.")
+    with st.expander("Avis IA facultatif · Groq", expanded=identity in store):
+        st.caption("Groq reçoit la règle, la sévérité, la CWE, le nom du fichier, la ligne, les outils et la justification. Le code et les preuves brutes restent locaux. Cet avis ne modifie pas le verdict.")
         consent = st.checkbox("J’accepte d’envoyer ces métadonnées à Groq pour cette revue.", key=f"ai-consent-{identity}")
-        if st.button("Demander un avis de triage  +", key=f"ai-review-{identity}", disabled=not consent):
+        if st.button("Demander un avis", key=f"ai-review-{identity}", disabled=not consent):
             if not os.environ.get("GROQ_API_KEY", "").strip():
                 st.warning("Clé absente. Ajoute GROQ_API_KEY dans le fichier .env à la racine, puis redémarre Streamlit.")
             else:
@@ -80,113 +81,195 @@ def _ai_review(st, verdict) -> None:
                     st.error(str(exc))
         if identity in store:
             review = store[identity]
-            st.markdown(f"**Avis :** {escape(review['summary'])}")
+            st.markdown('**Avis**')
+            st.text(review['summary'])
             st.caption(f"Preuve déclarée : {review['evidence_level']} · modèle : {review['model']}")
-            st.markdown(f"**Note ASVS :** {escape(review['asvs_note'])}")
-            st.markdown(f"**Piste de correction :** {escape(review.get('remediation', 'À confirmer manuellement.'))}")
+            st.markdown("**Note ASVS**")
+            st.text(review["asvs_note"])
+            st.markdown("**Piste de correction**")
+            st.text(review.get("remediation", "À confirmer manuellement."))
             for step in review["review_steps"]:
-                st.markdown(f"- {escape(step)}")
+                st.text("• " + step)
 
 
-def _finding_detail(st, verdict) -> None:
+def _confidence_summary(verdict) -> str:
+    """Résumer les indices pour la lecture, sans recalculer le niveau de confiance."""
+    details = []
+    if verdict.scanner_agreement.get("severity") == "disagreement":
+        details.append("Les outils ne donnent pas la même sévérité.")
+    if verdict.scanner_agreement.get("cwe") == "disagreement":
+        details.append("Les catégories de faiblesse diffèrent.")
+    if verdict.evidence_quality == "incomplete":
+        details.append("Les preuves sont incomplètes.")
+    if any(level in {"LOW", "UNKNOWN"} for levels in verdict.original_confidences.values() for level in levels):
+        details.append("Au moins une alerte indique une confiance faible ou ne précise pas sa confiance.")
+    if details:
+        return " ".join(details)
+    if verdict.confidence == "HIGH":
+        return "Les outils concordent sur la gravité et la faiblesse. Ils partagent une empreinte et documentent le trajet des données."
+    if len(verdict.sources) == 1:
+        return "Un seul outil signale ce problème. Un second avis indépendant manque."
+    return "Plusieurs outils signalent ce problème. Les éléments disponibles ne suffisent pas à établir une confiance élevée."
+
+
+def _finding_detail(verdict) -> None:
     finding = verdict.finding
-    color = COLORS.get(verdict.severity, COLORS["UNKNOWN"])
-    st.markdown(
-        f"<div class='detail-panel'><div class='detail-kicker'>Verdict consolidé · {escape(verdict.decision)}</div>"
-        f"<p><span class='detail-severity' style='color:{color}'>{escape(verdict.severity)}</span></p>"
-        f"<div class='detail-rule'>{escape(finding.rule_id)}</div>"
-        f"<div class='detail-location'>{escape(finding.path)}:{finding.line}</div>"
-        f"<div class='detail-message'>{escape(finding.message)}</div><div class='detail-divider'></div>"
-        f"<div class='detail-field'>Détecté par</div><div class='detail-value'>{escape(' + '.join(verdict.sources))}</div>"
-        f"<div class='detail-field'>CWE consolidées</div><div class='detail-value'>{escape(', '.join(finding.cwes) or 'Non fourni')}</div>"
-        f"<div class='detail-field'>Accord scanner</div><div class='detail-value'>Sévérité : {escape(verdict.scanner_agreement.get('severity', 'Non disponible'))} · CWE : {escape(verdict.scanner_agreement.get('cwe', 'Non disponible'))}</div>"
-        f"<div class='detail-field'>Qualité des preuves</div><div class='detail-value'>{escape(verdict.evidence_quality)} · {escape(verdict.evidence_quality_explanation)}</div>"
-        f"<div class='detail-field'>Confiance consolidée</div><div class='detail-value'>{escape(verdict.confidence)} · indicative, non probabiliste</div></div>",
-        unsafe_allow_html=True,
-    )
-    st.markdown("<div class='detail-section-label'>Décision d’arbitrage</div>", unsafe_allow_html=True)
-    for title, body in (
-        ("Sévérité retenue", verdict.rationale),
-        ("Confiance & preuves", verdict.confidence_rationale),
-        ("Déduplication", verdict.dedup_reason),
-    ):
-        st.markdown(f"<div class='rationale-card'><strong>{escape(title)}</strong><br>{escape(body)}</div>", unsafe_allow_html=True)
+    if st.button("Tous les constats", icon=":material/arrow_back:", type="tertiary", key="back-list"):
+        st.session_state.pop("selected_finding", None)
+        st.rerun()
+    html(st, f'<div class="page-heading inspect"><div class="overline">{escape(verdict.decision)}</div>'
+             f'<h1>{escape(finding_name(verdict))}</h1><p>{escape(finding.message)}</p>'
+             f'<div class="location">{icon("code", 17)} {escape(finding.path)} · ligne {finding.line} '
+             f' &nbsp; / &nbsp; {escape(", ".join(finding.cwes) or "CWE non fournie")}</div></div>')
+    records = []
+    # Garder le même ordre de lecture que dans la synthèse.
+    for tool in sorted(verdict.original_severities, key=lambda name: (name != "Semgrep", name)):
+        levels = verdict.original_severities[tool]
+        flags = " ".join(badge(level) for level in levels)
+        records.append(f'<div class="vote"><span>{escape(tool)}</span><div>{flags}</div></div>')
+    html(st, '<div class="verdict-flow">' + "".join(records) +
+             f'<div class="merge-arrow">{icon("merge", 22)}</div><div class="vote winner">'
+             f'<span>Sévérité retenue</span><div>{badge(verdict.severity)}</div></div>'
+             f'<div class="vote"><span>Confiance</span><strong>{LEVELS.get(verdict.confidence, LEVELS["UNKNOWN"])[0]}</strong></div></div>')
+    section(st, "Comment lire ce verdict ?")
+    names = {"agreement": "Accord", "disagreement": "Désaccord", "partial_agreement": "Accord partiel",
+             "single_source": "Une seule source", "incomplete": "Données incomplètes"}
+    severity = names.get(verdict.scanner_agreement.get("severity"), "Indéterminé")
+    cwe = names.get(verdict.scanner_agreement.get("cwe"), "Indéterminé")
+    quality = {
+        "strong": "Les analyseurs indiquent l’origine des données et leur destination.",
+        "adequate": "La règle, la ligne et la faiblesse sont connues. Il reste à vérifier le trajet des données.",
+        "limited": "La règle et la ligne sont connues. Le type de faiblesse ou le trajet des données reste à préciser.",
+        "incomplete": "Des informations essentielles manquent. Consultez les alertes d’origine.",
+    }
+    reason = "Le niveau signalé par cet analyseur est conservé."
+    if len(verdict.evidence) > 1:
+        reason = "Le niveau le plus élevé est conservé par prudence."
+        if len(verdict.sources) > 1:
+            reason += f" {severity} sur la sévérité · {cwe} sur le type de faiblesse."
+    grouping = verdict.dedup_reason if len(verdict.evidence) > 1 else "Aucune autre alerte n’a été regroupée avec celle-ci."
+    if grouping == "Même fichier, emplacement et CWE":
+        grouping = "Les alertes concernent le même emplacement dans le même fichier et le même type de faiblesse (CWE)."
+    fact_list(st, [
+        ("Regroupement", grouping),
+        ("Sévérité", reason),
+        ("Confiance", _confidence_summary(verdict)),
+        ("Preuves", quality.get(verdict.evidence_quality, verdict.evidence_quality_explanation)),
+    ])
     if verdict.manual_review_recommended:
-        reasons = [reason for reason in verdict.manual_review_reasons
-                   if "Une alerte SAST n'est pas une preuve d'exploitabilité" not in reason]
-        review = " · ".join(reasons) or "Vérifier le contexte et les preuves avant toute conclusion."
-        st.markdown(
-            "<div class='review-note'><span class='review-note-title'>Revue humaine recommandée</span>"
-            f"<div>{escape(review)}</div></div>", unsafe_allow_html=True,
-        )
+        html(st, f'<div class="notice">{icon("alert", 20)}<div><strong>Vérification humaine recommandée</strong>'
+                 '<small>Examinez le code et les données entrantes avant de confirmer la faille.</small></div></div>')
+    with st.expander("Justification technique complète"):
+        st.text(verdict.rationale)
+        st.text(verdict.confidence_rationale)
+        st.text("Règle retenue — " + finding.rule_id)
+        for reason in verdict.manual_review_reasons:
+            st.text(reason)
+    audit = get_audit(st)
+    if audit and verdict.dedup_id in audit.get("agent_reviews", {}):
+        team = audit.get("assisted_review")
+        review = (team if team and team["case_id"] == verdict.dedup_id
+                  else audit["agent_reviews"][verdict.dedup_id])
+        section(st, "Revue des quatre agents", review["checks"][0])
+        if st.button("Voir le journal des agents", key="case-to-team", icon=":material/account_tree:"):
+            st.session_state["focus_case"] = verdict.dedup_id
+            switch_to(st, "method.py")
     _original_evidence(verdict)
     _asvs_details(verdict)
     _ai_review(st, verdict)
 
 
-def main() -> None:
-    load_project_env()
-    masthead(st)
-    header(st, "Sécurité / triage", "Constats SAST", "Les alertes consolidées gardent leurs verdicts sources. Examine les écarts, les preuves et les correspondances candidates avant toute conclusion.")
-    pipeline(st)
-    verdicts = get_verdicts(st)
-    if not verdicts:
-        audit = get_audit(st)
-        if audit and audit["status"] == "completed_no_findings":
-            st.success("L’analyse s’est terminée sans constat détecté. Cela ne démontre pas que le dépôt est exempt de vulnérabilités.")
-        elif audit and audit["status"] == "partial":
-            st.warning("Audit partiel : aucun constat consolidé n’est disponible; examine les statuts et erreurs des analyseurs dans Atelier ou Rapports.")
-        elif audit and audit["status"] == "failed":
-            st.error("Échec de l’analyse. Aucun verdict de sécurité ne peut être formulé.")
-        else:
-            empty_state(st, "La file est encore vide", "Lance une démo, importe les rapports Semgrep / CodeQL ou exécute un scan local pour commencer le triage.")
-        return
+def _reset_filters() -> None:
+    for key in ("triage-severity", "triage-tool", "triage-cwe", "triage-search", "triage-page"):
+        st.session_state.pop(key, None)
 
-    stats = st.columns(4)
-    stats[0].metric("Constats consolidés", len(verdicts))
-    stats[1].metric("Critiques", sum(v.severity == "CRITICAL" for v in verdicts))
-    stats[2].metric("Élevés", sum(v.severity == "HIGH" for v in verdicts))
-    stats[3].metric("Détectés par plusieurs analyseurs", sum(len(v.sources) > 1 for v in verdicts), help="La corroboration ne prouve pas l’exploitabilité.")
-    levels = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNKNOWN"]
-    maximum = max((sum(v.severity == level for v in verdicts) for level in levels), default=0)
-    bars = "".join(f"<div class='bar-row'><span class='bar-label'>{level}</span><div class='bar-track'><div class='bar-fill' style='width:{(sum(v.severity == level for v in verdicts)/maximum*100 if maximum else 0):.0f}%;background:{COLORS[level]}'></div></div><span class='bar-value'>{sum(v.severity == level for v in verdicts)}</span></div>" for level in levels)
-    st.markdown("<div class='section-title'>Sévérités retenues</div><div class='section-copy'>La sévérité maximale signalée est conservée; la couleur est accompagnée d’un libellé.</div>", unsafe_allow_html=True)
-    st.markdown(f"<div class='chart-panel'>{bars}</div>", unsafe_allow_html=True)
-    st.markdown("<div class='section-title'>Espace de triage</div><div class='section-copy'>Recherche et filtres à gauche; sélectionne une ligne pour examiner son verdict et ses preuves.</div>", unsafe_allow_html=True)
-    if st.button("Réinitialiser les filtres", key="triage-reset", help="Efface la recherche et les filtres actifs."):
-        for key, value in (("triage-severity", "Toutes"), ("triage-tool", "Tous"), ("triage-cwe", "Toutes"), ("triage-search", "")):
-            st.session_state[key] = value
-        st.rerun()
-    filters = st.columns([1, 1.1, 1, 2], gap="small")
-    severity = filters[0].selectbox("Sévérité", ["Toutes", *levels], key="triage-severity")
-    tool = filters[1].selectbox("Analyseur", ["Tous", "Semgrep", "CodeQL", "Plusieurs analyseurs"], key="triage-tool")
+
+def _matching(verdicts):
+    with st.container(horizontal=True, vertical_alignment="center", key="filter-line"):
+        section(st, "Rechercher un constat")
+        st.button("Réinitialiser", icon=":material/restart_alt:", type="tertiary", key="triage-reset", on_click=_reset_filters)
+    with st.container(key="triage-controls", gap=None):
+        filters = st.columns([2.1, 1, 1.15, 1], gap="small")
+    query = filters[0].text_input("Recherche", placeholder="Fichier, règle…", key="triage-search").strip().casefold()
+    severity = filters[1].selectbox("Sévérité", ["Toutes", *LEVELS], key="triage-severity",
+                                    format_func=lambda v: LEVELS[v][0] if v in LEVELS else v)
+    tool = filters[2].selectbox("Analyseur", ["Tous", "Semgrep", "CodeQL", "Plusieurs analyseurs"], key="triage-tool")
     cwes = sorted({cwe for v in verdicts for cwe in v.finding.cwes})
-    cwe = filters[2].selectbox("CWE", ["Toutes", *cwes], key="triage-cwe")
-    query = filters[3].text_input("Rechercher", placeholder="Fichier, règle, CWE ou message", key="triage-search")
-    filtered = []
-    for verdict in verdicts:
-        finding = verdict.finding
-        if severity != "Toutes" and verdict.severity != severity: continue
-        if tool == "Semgrep" and "Semgrep" not in verdict.sources: continue
-        if tool == "CodeQL" and not any("codeql" in source.lower() for source in verdict.sources): continue
-        if tool == "Plusieurs analyseurs" and len(verdict.sources) < 2: continue
-        if cwe != "Toutes" and cwe not in finding.cwes: continue
-        if query.strip().lower() not in " ".join((finding.path, finding.rule_id, finding.message, *finding.cwes)).lower(): continue
-        filtered.append(verdict)
-    st.caption(f"{len(filtered)} résultat(s) dans la vue · {len(verdicts)} au total")
-    rows = [{"Constat":v.finding.rule_id,"CWE":", ".join(v.finding.cwes) or "—","Fichier : ligne":f"{v.finding.path}:{v.finding.line}","Sévérité":v.severity,"Analyseurs":" + ".join(v.sources)} for v in filtered]
-    if rows:
-        list_col, detail_col = st.columns([1.1, .9], gap="large")
-        with list_col:
-            event = st.dataframe(rows, width="stretch", hide_index=True, height=min(520, 54 + 42 * len(rows)), on_select="rerun", selection_mode="single-row", key="triage-table", alt="Table de constats SAST filtrable et sélectionnable")
-        selected_rows = event.selection.rows
-        selected_index = selected_rows[0] if selected_rows and selected_rows[0] < len(filtered) else 0
-        with detail_col:
-            st.markdown("<div class='section-copy'>Inspection du constat sélectionné</div>", unsafe_allow_html=True)
-            _finding_detail(st, filtered[selected_index])
-    else:
-        st.info("Aucun constat ne correspond à ces filtres.")
-    st.caption("Une alerte SAST reste à confirmer manuellement. Les pistes ASVS ne sont pas une certification de conformité.")
+    cwe = filters[3].selectbox("Faiblesse (CWE)", ["Toutes", *cwes], key="triage-cwe")
+    results = []
+    for v in verdicts:
+        if severity != "Toutes" and v.severity != severity:
+            continue
+        if tool == "Plusieurs analyseurs" and len(v.sources) < 2:
+            continue
+        if tool in {"CodeQL", "Semgrep"} and not any(tool.casefold() in src.casefold() for src in v.sources):
+            continue
+        f = v.finding
+        if cwe != "Toutes" and cwe not in f.cwes:
+            continue
+        if query not in " ".join((finding_name(v), f.path, f.rule_id, f.message, *f.cwes)).casefold():
+            continue
+        results.append(v)
+    return results
+
+
+def _list(verdicts) -> None:
+    choices = _matching(verdicts)
+    if not choices:
+        st.info("Aucun résultat pour ces filtres. Essayez une autre recherche ou réinitialisez les filtres.")
+        return
+    size = 8
+    pages = (len(choices) + size - 1) // size
+    if st.session_state.get("triage-page", 1) > pages:
+        st.session_state["triage-page"] = 1
+    start = (st.session_state.get("triage-page", 1) - 1) * size
+    st.caption(f"{len(choices)} sur {len(verdicts)} · Par sévérité décroissante")
+    with st.container(key="finding-list", gap=None):
+        for index, verdict in enumerate(choices[start:start + size], start):
+            f = verdict.finding
+            with st.container(key=f"priority-{index}", horizontal=True, vertical_alignment="center", gap="small"):
+                html(st, f'<div class="finding-summary full"><span class="square">{icon("sql" if "CWE-89" in f.cwes else "code")}</span>'
+                         f'<div><strong>{escape(finding_name(verdict))}</strong><small>{escape(f.path)} · ligne {f.line}</small></div>'
+                         f'<div class="origin">{escape(" + ".join(verdict.sources))}<small>{escape(", ".join(f.cwes) or "CWE inconnue")}</small></div>'
+                         f'{badge(verdict.severity)}</div>')
+                if st.button("Examiner", key=f"inspect-{index}", type="tertiary", icon=":material/chevron_right:"):
+                    st.session_state["selected_finding"] = verdict.dedup_id
+                    st.rerun()
+    if pages > 1:
+        st.number_input(f"Page sur {pages}", min_value=1, max_value=pages, step=1, key="triage-page", width=155)
+
+
+def main() -> None:
+    masthead(st)
+    audit = get_audit(st)
+    if not audit:
+        empty_state(st, "Aucun constat", "Commencez par un scan, un import ou une démonstration.")
+        return
+    verdicts = ordered(audit["verdicts"])
+    if audit["status"] in {"failed", "partial", "completed_no_findings"}:
+        display_status(st, audit)
+    if not verdicts:
+        if audit["status"] in {"failed", "partial"}:
+            scanner_details(st, audit)
+        if st.button("Voir le rapport", icon=":material/description:"):
+            switch_to(st, "reports.py")
+        return
+    selected = st.session_state.get("selected_finding")
+    verdict = next((v for v in verdicts if v.dedup_id == selected), None)
+    if verdict:
+        # Garder les filtres et la page de la liste pendant l’inspection.
+        for key in ("triage-severity", "triage-tool", "triage-cwe", "triage-search", "triage-page"):
+            if key in st.session_state:
+                st.session_state[key] = st.session_state[key]
+        _finding_detail(verdict)
+        return
+    header(st, "Constats", "Ouvrez un constat pour comparer les alertes d’origine et comprendre la priorité retenue.")
+    totals(st, [("Constats uniques", len(verdicts), "layers"),
+                ("Plusieurs outils", sum(len(v.sources) > 1 for v in verdicts), "merge"),
+                ("Sévérité élevée", sum(v.severity == "HIGH" for v in verdicts), "shield"),
+                ("Critiques", sum(v.severity == "CRITICAL" for v in verdicts), "alert")])
+    _list(verdicts)
+    st.caption("Chaque constat reste à vérifier dans le code. Les pistes ASVS ne constituent pas une certification.")
 
 
 main()

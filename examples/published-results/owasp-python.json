@@ -1,0 +1,55 @@
+{
+  "dataset": "OWASP Benchmark Python",
+  "unit": "cas étiqueté avec correspondance du CWE attendu",
+  "provenance": {
+    "classification": "HISTORICAL_DOCUMENTED_SUMMARY",
+    "execution_date": null,
+    "source": "RESULTATS_BENCHMARK.md",
+    "corpus_commit": "f1291485808b66e20ddb6b01b10dc71b3df8c8ba",
+    "ground_truth_sha256": "0C5AE0F9A8CDCB49549C459A25651CC058C7B17D621FC064ADE2BD942DAD80B8",
+    "semgrep": "1.188.0",
+    "semgrep_config": "p/security-audit",
+    "codeql": "2.27.4",
+    "language": "python",
+    "build_mode": "none",
+    "limitations": "Résumé transcrit des résultats documentés. Rapports détaillés dans build/ local."
+  },
+  "configurations": {
+    "Semgrep": {
+      "cases": 1230,
+      "TP": 58,
+      "FP": 55,
+      "TN": 723,
+      "FN": 394,
+      "precision": 0.5133,
+      "precision_defined": true,
+      "recall": 0.1283,
+      "f1": 0.2053,
+      "false_positive_rate": 0.0707
+    },
+    "CodeQL": {
+      "cases": 1230,
+      "TP": 114,
+      "FP": 150,
+      "TN": 628,
+      "FN": 338,
+      "precision": 0.4318,
+      "precision_defined": true,
+      "recall": 0.2522,
+      "f1": 0.3184,
+      "false_positive_rate": 0.1928
+    },
+    "Fusion": {
+      "cases": 1230,
+      "TP": 147,
+      "FP": 193,
+      "TN": 585,
+      "FN": 305,
+      "precision": 0.4324,
+      "precision_defined": true,
+      "recall": 0.3252,
+      "f1": 0.3712,
+      "false_positive_rate": 0.2481
+    }
+  }
+}

@@ -19,6 +19,9 @@ sast-audit = "sast_audit.cli:main"
 [tool.setuptools.packages.find]
 include = ["sast_audit*"]
 
+[tool.setuptools.package-data]
+"sast_audit.ui" = ["fonts/*.woff2", "fonts/*.css", "fonts/OFL.txt"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

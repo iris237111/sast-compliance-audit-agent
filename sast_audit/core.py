@@ -781,6 +781,14 @@ def markdown_escape(value: Any) -> str:
     return re.sub(r"([\\`*_{}\[\]()#+.!|>])", r"\\\1", text)
 
 
+def _markdown_location(path: str, line: int) -> str:
+    """Preserve copyable filenames. Markdown backslashes are literal inside code spans."""
+    location = " ".join(f"{path}:{line}".splitlines())
+    if any(char in location for char in "`<>|"):
+        return markdown_escape(location)
+    return f"`{location}`"
+
+
 def report_markdown(verdicts: list[Verdict], execution: dict[str, Any] | None = None,
                     orchestration: list[dict[str, Any]] | None = None,
                     deduplication: dict[str, Any] | None = None) -> str:
@@ -836,7 +844,7 @@ def report_markdown(verdicts: list[Verdict], execution: dict[str, Any] | None = 
         lines += [
             f"### {index}. [{markdown_escape(verdict.severity)}] {markdown_escape(finding.rule_id)}", "",
             f"- **Identifiant stable :** `{verdict.dedup_id}`",
-            f"- **Fichier :** `{markdown_escape(finding.path)}:{finding.line}`",
+            f"- **Fichier :** {_markdown_location(finding.path, finding.line)}",
             f"- **Outils :** {markdown_escape(', '.join(verdict.sources))}",
             f"- **CWE :** {markdown_escape(', '.join(finding.cwes) if finding.cwes else 'non fourni')}",
             f"- **Décision :** {markdown_escape(verdict.decision)}; confiance {markdown_escape(verdict.confidence)} — {markdown_escape(verdict.confidence_rationale)}",
@@ -867,7 +875,7 @@ def report_markdown(verdicts: list[Verdict], execution: dict[str, Any] | None = 
             lines.append("- **Rapprochements incertains laissés séparés :**")
             lines.extend(f"  - {markdown_escape(candidate)}" for candidate in verdict.potential_duplicates)
         for evidence in verdict.evidence:
-            lines.append(f"- **Preuve { markdown_escape(evidence.tool) } / {markdown_escape(evidence.rule_id)} ({markdown_escape(evidence.severity)}) :** {markdown_escape(evidence.message)} — `{markdown_escape(evidence.path)}:{evidence.line}`")
+            lines.append(f"- **Preuve {markdown_escape(evidence.tool)} / {markdown_escape(evidence.rule_id)} ({markdown_escape(evidence.severity)}) :** {markdown_escape(evidence.message)} — {_markdown_location(evidence.path, evidence.line)}")
             if evidence.source_locations or evidence.sink_locations:
                 flow = [*(f"source {item.get('path')}:{item.get('line')}" for item in evidence.source_locations),
                         *(f"sink {item.get('path')}:{item.get('line')}" for item in evidence.sink_locations)]

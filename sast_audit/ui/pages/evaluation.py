@@ -1,145 +1,188 @@
-"""Comparaison documentée OWASP Benchmark, Juliet et mini-évaluation."""
+"""Comparaison des performances mesurées, distincte de l’audit de session."""
 from __future__ import annotations
 
 from html import escape
 import json
-from pathlib import Path
+import math
 import re
 
-import pandas as pd
 import streamlit as st
 
-from sast_audit.ui.components import header, masthead, pipeline
-from sast_audit.ui.evaluation_data import DATASETS, interpretation, load_dataset_comparison, mini_comparison, normalize_comparison
+from sast_audit.evaluation import precision_is_defined
+from sast_audit.ui.components import fact_list, header, html, masthead, section
+from sast_audit.ui.evaluation_data import (
+    DATASETS, ROOT, load_dataset_comparison, mini_comparison, normalize_comparison,
+)
 
 
-def _versions(document: str | None) -> str:
-    if not document:
-        return "Non disponible"
-    lines = Path(document).read_text(encoding="utf-8", errors="replace").splitlines()
-    return " · ".join(line.removeprefix("- ") for line in lines if re.search(r"Semgrep.*(?:Edition|CE|version)|CodeQL.*(?:CLI|version)", line, re.I)) or "Non disponible"
+def _versions(document: str) -> str:
+    path = ROOT / document
+    if not path.is_file():
+        return "Versions non consignées"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return " · ".join(line.removeprefix("- ") for line in lines if re.search(r"Semgrep.*(?:Edition|CE|version)|CodeQL.*(?:CLI|version)", line, re.I)) or "Versions non consignées"
 
 
-def _value(value, percent: bool = False) -> str:
-    if not isinstance(value, (int, float)):
-        return "Non disponible"
-    return f"{value:.2%}" if percent else str(value)
+def _number(value) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
 
 
-def _comparison_table(configurations: dict) -> pd.DataFrame:
+def _score(metric, key):
+    if key == "precision" and not precision_is_defined(metric):
+        return None
+    value = metric.get(key)
+    return value if _number(value) else None
+
+
+def _metrics(configs: dict) -> None:
     rows = []
-    for name, metrics in configurations.items():
-        rows.append({
-            "Configuration": name,
-            "VP": _value(metrics.get("TP")),
-            "FP": _value(metrics.get("FP")),
-            "VN": _value(metrics.get("TN")),
-            "FN": _value(metrics.get("FN")),
-            "Précision": _value(metrics.get("precision"), True),
-            "Rappel": _value(metrics.get("recall"), True),
-            "F1-score": _value(metrics.get("f1"), True),
-        })
-    return pd.DataFrame(rows)
+    undefined = False
+    for name, metric in configs.items():
+        cells = []
+        for key, label in (("precision", "Précision"), ("recall", "Rappel"), ("f1", "F1")):
+            value = _score(metric, key)
+            if value is None:
+                no_predictions = key == "precision" and metric.get("TP") == metric.get("FP") == 0
+                undefined |= no_predictions
+                cells.append(f'<td data-label="{label}" class="absent">' + ("N/A" if no_predictions else "—") + "</td>")
+            else:
+                percent = f"{value * 100:.2f}".replace(".", ",") + " %"
+                cells.append(f'<td data-label="{label}"><b>{percent}</b><div class="score-line"><i style="width:{value * 100:.4f}%"></i></div></td>')
+        tone = {"Fusion": "merged", "Semgrep": "semgrep", "CodeQL": "codeql"}.get(name, "codeql")
+        rows.append(f'<tr class="{tone}"><th scope="row">{escape(name)}</th>{"".join(cells)}</tr>')
+    html(st, '<div class="score-box"><table aria-label="Performances des configurations"><thead><tr>'
+             '<th>Configuration</th><th>Précision</th><th>Rappel</th><th>F1</th></tr></thead>'
+             f'<tbody>{"".join(rows)}</tbody></table></div>')
+    if undefined:
+        st.caption("N/A indique une précision indéfinie. Aucun cas n’a été compté comme vrai positif ou faux positif.")
+    counts = []
+    for name, metric in configs.items():
+        cells = "".join(f'<td data-label="{label}">{escape(str(metric.get(k) if _number(metric.get(k)) else "—"))}</td>'
+                        for k, label in (("cases", "Cas"), ("TP", "Vrais positifs"), ("FP", "Faux positifs"),
+                                         ("TN", "Vrais négatifs"), ("FN", "Faux négatifs")))
+        counts.append(f'<tr><th scope="row">{escape(name)}</th>{cells}</tr>')
+    section(st, "Cas évalués", "Un cas compte comme détecté quand le type de faiblesse attendu est retrouvé.")
+    html(st, '<div class="score-box counts"><table aria-label="Matrice de confusion"><thead><tr><th>Configuration</th>'
+             '<th>Cas</th><th>Vrais positifs</th><th>Faux positifs</th><th>Vrais négatifs</th><th>Faux négatifs</th>'
+             f'</tr></thead><tbody>{"".join(counts)}</tbody></table></div>')
+
+
+def _delta(configs: dict) -> None:
+    fusion = configs.get("Fusion")
+    if not fusion:
+        return
+    out = []
+    for name in ("CodeQL", "Semgrep"):
+        other = configs.get(name)
+        if not other:
+            continue
+        if _number(other.get("cases")) and _number(fusion.get("cases")) and other["cases"] != fusion["cases"]:
+            st.warning(f"Les effectifs de Fusion et {name} sont différents. Vérifiez le périmètre avant de comparer.")
+            continue
+        parts = []
+        for key, label in (("TP", "vrais positifs"), ("FP", "faux positifs")):
+            if _number(other.get(key)) and _number(fusion.get(key)):
+                delta = fusion[key] - other[key]
+                parts.append(f"<strong>{delta:+g}</strong> {label}" if delta else f"<strong>0</strong> écart de {label}")
+        if _number(other.get("f1")) and _number(fusion.get("f1")):
+            delta = round((fusion["f1"] - other["f1"]) * 100, 2)
+            parts.append(f"<strong>{delta:+.2f}</strong> points de F1".replace(".", ",") if delta else "<strong>F1 identique</strong>")
+        if parts:
+            out.append(f'<div><span>Fusion face à {name}</span>{"".join(f"<span>{part}</span>" for part in parts)}</div>')
+    if out:
+        html(st, f'<div class="deltas">{"".join(out)}</div>')
+
+
+def _source(dataset):
+    if dataset == "Importer un JSON":
+        upload = st.file_uploader("Comparaison ou évaluation au format JSON", type=["json"], key="evaluation-json-upload")
+        if not upload:
+            st.caption("Sélectionnez une comparaison des outils ou un fichier de mesures contenant les comptes et les scores.")
+            return None
+        data = json.loads(upload.getvalue().decode("utf-8-sig"))
+        if isinstance(data, dict) and isinstance(data.get("comparison"), dict) and "configurations" in data["comparison"]:
+            return normalize_comparison(data["comparison"]), upload.name, data.get("metadata") or {}, data.get("provenance") or {}
+        comparison = normalize_comparison(data)
+        return comparison, upload.name, {
+            "origin": "Fichier importé", "description": data.get("description") or data.get("dataset", "Évaluation importée"),
+            "evaluated_subset": data.get("evaluated_subset", "Périmètre fourni par le fichier"),
+            "configuration": data.get("scanner_configuration"), "versions": data.get("scanner_versions"),
+            "method": data.get("methodology"), "limitations": data.get("limitations"),
+            "date": data.get("evaluation_date"), "language": data.get("language"),
+        }, data.get("provenance", {})
+    if dataset == "Mini-évaluation":
+        real = st.radio("Provenance", ["Exemple simulé", "Exécution réelle archivée"], horizontal=True, key="mini-origin") == "Exécution réelle archivée"
+        comparison, provenance = mini_comparison(real)
+        path = "examples/reproducible-evaluation/results/" + ("real/" if real else "") + "fusion/metrics.json"
+        return comparison, path, {
+            "origin": "Exécution réelle archivée" if real else "Exemple simulé, sans scan",
+            "description": "Mini-évaluation", "evaluated_subset": "Deux fichiers Python · Un cas positif et un contrôle",
+            "configuration": "Règles Semgrep locales et CodeQL Python" if real else "Rapports JSON et SARIF écrits pour la démo",
+            "method": "Comparaison aux deux étiquettes du fichier expectedresults-mini.csv.",
+            "limitations": "Ces deux cas illustrent le calcul des scores. Ils ne mesurent pas la performance générale.",
+            "language": "Python", "date": "10 décembre 2026" if real else None,
+        }, provenance
+    definition = DATASETS[dataset]
+    comparison, source = load_dataset_comparison(dataset)
+    if not comparison:
+        raise ValueError(f"Fichier de mesures introuvable — {source}")
+    juliet = dataset == "Juliet Test Suite"
+    metadata = {
+        "origin": "Mesures historiques", "description": definition["description"],
+        "language": definition["language"], "configuration": definition["configuration"],
+        "method": definition["method"], "limitations": definition["limitations"],
+        "evaluated_subset": "766 fichiers Java · 750 positifs et 16 contrôles" if juliet else "1 230 cas Python · 452 positifs et 778 contrôles",
+        "versions": _versions(definition["source_doc"]), "date": None,
+    }
+    return comparison, source, metadata, comparison.get("provenance", {})
 
 
 def main() -> None:
     masthead(st)
-    header(st, "Mesure / vérité terrain", "Évaluation & Benchmarks", "Compare les résultats observés sur des jeux étiquetés. Les fichiers et leur provenance déterminent ce qui peut être affirmé.")
-    pipeline(st)
-    dataset = st.selectbox("Jeu d’évaluation", ["OWASP Benchmark", "Juliet Test Suite", "Mini-évaluation reproductible"], key="evaluation-dataset")
-    provenance: dict = {}
-    source = ""
-    if dataset == "Mini-évaluation reproductible":
-        origin = st.radio("Provenance", ["Fixtures simulées", "Exécution réelle archivée"], horizontal=True, key="mini-origin")
-        try:
-            comparison, provenance = mini_comparison(origin == "Exécution réelle archivée")
-            source = "examples/reproducible-evaluation/results/" + ("real/" if origin == "Exécution réelle archivée" else "") + "fusion/metrics.json"
-            metadata = {
-                "language": "Python",
-                "description": "Mini-corpus local de deux fichiers avec vérité terrain simplifiée, pour montrer le calcul des métriques.",
-                "evaluated_subset": "2 fichiers seulement · cas positif CWE-89 et contrôle paramétré.",
-                "configuration": "Semgrep local et CodeQL Python (mode sans compilation)" if origin == "Exécution réelle archivée" else "JSON Semgrep/SARIF écrits comme fixtures; aucun scanner n’a produit ces résultats.",
-                "method": "Évaluation des rapports archivés sur expectedresults-mini.csv; les métriques ne sont pas généralisables.",
-                "limitations": "Ne représente ni le corpus OWASP Benchmark complet ni Juliet; deux cas ne permettent pas d’estimer les performances générales.",
-                "date": "10 décembre 2026 (consignée dans README mini-évaluation)" if origin == "Exécution réelle archivée" else "Non disponible dans le fichier de métriques.",
-                "origin": "Exécution réelle archivée sur deux fixtures" if origin == "Exécution réelle archivée" else "Évaluation simulée à partir de fixtures synthétiques",
-            }
-        except (FileNotFoundError, ValueError) as exc:
-            comparison = None
-            metadata = {"language": "Python", "description": "Évaluation miniature locale.", "evaluated_subset": "Non disponible", "configuration": "Non disponible", "method": "Non disponible", "limitations": str(exc), "date": "Non disponible", "origin": "Fichiers d’évaluation absents"}
-    else:
-        definition = DATASETS[dataset]
-        comparison, source = load_dataset_comparison(dataset)
-        metadata = {
-            "language": definition["language"],
-            "description": definition["description"],
-            "evaluated_subset": ("Corpus Benchmark Python consigné, 1 230 cas." if dataset == "OWASP Benchmark" else "Sous-ensemble explicite : 766 fichiers (750 positifs, 16 contrôles); le corpus complet n’a pas été évalué."),
-            "configuration": definition["configuration"],
-            "method": definition["method"],
-            "limitations": definition["limitations"],
-            "date": "Non disponible dans le fichier de mesures.",
-            "origin": f"Mesures historiques locales; document de contexte : {definition['source_doc']}.",
-        }
-        if comparison:
-            versions = _versions(definition["source_doc"])
-            metadata["versions"] = versions
-    upload = st.file_uploader("Importer un JSON de comparaison ou d’évaluation", type=["json"], key="evaluation-json-upload", help="Les fichiers compatibles 'configurations' ou avec des métriques TP/FP/FN/precision/recall/F1 sont acceptés.")
-    if upload is not None:
-        try:
-            comparison = normalize_comparison(json.loads(upload.getvalue().decode("utf-8-sig")))
-            source = f"Fichier importé : {upload.name}"
-            metadata["origin"] = source
-            metadata["date"] = comparison.get("evaluation_date", "Non disponible dans le fichier importé.")
-            metadata["description"] = comparison.get("description", comparison.get("dataset", "Comparaison importée depuis un fichier JSON"))
-            metadata["language"] = comparison.get("language", "Non disponible dans le fichier importé.")
-            metadata["configuration"] = comparison.get("scanner_configuration", "Non disponible dans le fichier importé.")
-            metadata["method"] = comparison.get("methodology", "Non disponible dans le fichier importé.")
-            metadata["limitations"] = comparison.get("limitations", "Non documentées dans le fichier importé.")
-            metadata["versions"] = comparison.get("scanner_versions", "Non disponibles dans le fichier importé.")
-            metadata["evaluated_subset"] = comparison.get("evaluated_subset", "Périmètre non documenté dans le fichier importé.")
-            provenance = comparison.get("provenance", {})
-        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-            st.error(f"Fichier d’évaluation invalide : {exc}")
-            comparison = None
-    metric_source = source or "Fichier absent"
-    st.markdown(f"<div class='surface-card'><div class='eyebrow'>{escape(dataset)} · {escape(metadata['origin'])}</div><h3>{escape(metadata['description'])}</h3><div class='detail-value'>Langage : {escape(metadata['language'])} · Mesure : {escape(metric_source)}</div><div class='detail-value'>Périmètre évalué : {escape(metadata['evaluated_subset'])}</div><div class='detail-value'>Configuration : {escape(metadata['configuration'])}</div><div class='detail-value'>Versions consignées : {escape(metadata.get('versions', 'Non disponible'))} · Date d’évaluation : {escape(metadata['date'])}</div><div class='detail-value'>Méthode : {escape(metadata['method'])}</div><div class='detail-value'>Limites : {escape(metadata['limitations'])}</div></div>", unsafe_allow_html=True)
-    if dataset == "Mini-évaluation reproductible":
-        if provenance.get("classification") == "SIMULATED_FIXTURE_EVALUATION":
-            st.warning("Fixtures simulées : JSON/SARIF rédigés pour démontrer le pipeline, sans exécution réelle de Semgrep ou CodeQL.")
-        elif provenance.get("classification") == "REAL_SCANNER_EXECUTION_ON_TWO_CASE_FIXTURE":
-            st.success("Exécution réelle archivée sur deux fichiers locaux uniquement; ce résultat n’est pas une mesure de performance générale.")
-        else:
-            st.info("Provenance des métriques non précisée par le fichier importé.")
-    if comparison is None:
-        st.warning(f"Aucun fichier de mesures disponible à {metric_source}. Ajoute le JSON de comparaison correspondant pour afficher les métriques; aucune valeur n’est reconstituée.")
+    header(st, "Benchmarks", "Comparez Semgrep, CodeQL et leur fusion sur des cas dont le résultat attendu est connu.")
+    dataset = st.radio("Jeu d’évaluation", [*DATASETS, "Mini-évaluation", "Importer un JSON"],
+                       key="evaluation-dataset", horizontal=True, label_visibility="collapsed")
+    try:
+        result = _source(dataset)
+        if result is None:
+            return
+        comparison, source, meta, provenance = result
+        configurations = comparison["configurations"]
+        if not isinstance(meta, dict):
+            raise ValueError("Les métadonnées du rapport sont invalides.")
+        for item in configurations.values():
+            for key in ("precision", "recall", "f1"):
+                if item.get(key) is not None and (not _number(item[key]) or not 0 <= item[key] <= 1):
+                    raise ValueError(f"La valeur de {key} doit être comprise entre 0 et 1.")
+    except (OSError, UnicodeError, ValueError, OverflowError) as exc:
+        st.error(f"Évaluation indisponible. {exc}")
         return
-
-    configurations = comparison.get("configurations", {})
-    cases = next((metrics.get("cases") for metrics in configurations.values() if isinstance(metrics, dict) and isinstance(metrics.get("cases"), int)), None)
-    left, right = st.columns(2)
-    left.metric("Cas effectivement évalués", _value(cases))
-    right.metric("Configurations disponibles", len(configurations))
-    st.markdown("<div class='section-title'>Semgrep · CodeQL · Fusion</div><div class='section-copy'>VP = vrais positifs · FP = faux positifs · VN = vrais négatifs · FN = faux négatifs. Toute donnée absente reste indiquée comme telle.</div>", unsafe_allow_html=True)
-    st.dataframe(_comparison_table(configurations), width="stretch", hide_index=True, alt="Comparaison des métriques de précision, rappel, F1 et matrice de confusion")
-    chart_data = {}
-    for name, values in configurations.items():
-        chart_data[name] = {"Précision": values.get("precision"), "Rappel": values.get("recall"), "F1-score": values.get("f1")}
-    if chart_data:
-        st.markdown("<div class='section-title'>Comparaison visuelle</div>", unsafe_allow_html=True)
-        rates = pd.DataFrame.from_dict(chart_data, orient="index").apply(pd.to_numeric, errors="coerce")
-        counts = pd.DataFrame.from_dict({name: {"VP": values.get("TP"), "FP": values.get("FP"), "VN": values.get("TN"), "FN": values.get("FN")} for name, values in configurations.items()}, orient="index").apply(pd.to_numeric, errors="coerce")
-        if rates.notna().any().any():
-            st.bar_chart(rates, height=300)
-        if counts.notna().any().any():
-            st.bar_chart(counts, height=260)
-    st.markdown("<div class='section-title'>Lecture des écarts</div>", unsafe_allow_html=True)
-    for statement in interpretation(configurations):
-        st.markdown(f"- {statement}")
-    st.caption("La fusion peut améliorer le rappel tout en ajoutant des faux positifs. Les mesures décrivent uniquement le périmètre affiché; elles ne prouvent pas qu’une alerte est exploitable.")
-    if comparison.get("note"):
-        st.info(comparison["note"])
-    exported = {"dataset": dataset, "source": source, "metadata": metadata, "provenance": provenance, "comparison": comparison}
-    st.download_button("Télécharger les résultats d’évaluation  ↓", json.dumps(exported, indent=2, ensure_ascii=False), file_name="evaluation-sast.json", mime="application/json")
+    section(st, str(meta.get("origin", "Mesures importées")), str(meta.get("evaluated_subset", "Périmètre non précisé")))
+    _delta(configurations)
+    if dataset == "Juliet Test Suite":
+        st.caption("Sous-ensemble uniquement. Les 17 alertes de CodeQL ne correspondaient pas à la catégorie attendue. La fusion et Semgrep ont le même F1.")
+    if dataset == "OWASP Benchmark":
+        st.caption("La fusion repère davantage de cas positifs et augmente le nombre de fausses alertes à vérifier.")
+    _metrics(configurations)
+    with st.expander("Comprendre les scores"):
+        fact_list(st, [
+            ("Précision", "Parmi les cas signalés, quelle proportion correspond à un cas positif attendu ?"),
+            ("Rappel", "Parmi les cas positifs attendus, quelle proportion a été repérée ?"),
+            ("F1", "Moyenne harmonique de la précision et du rappel. Elle permet de comparer leur équilibre."),
+            ("Faux positif", "Un contrôle a été signalé à tort pour la faiblesse évaluée."),
+            ("Faux négatif", "Un cas positif n’a pas été reconnu pour la faiblesse attendue."),
+        ])
+    with st.expander("Sources, méthode et limites"):
+        fact_list(st, [("Source", source)] + [(label, meta.get(key) or "Non consigné") for key, label in (
+            ("description", "Jeu de données"), ("language", "Langage"), ("configuration", "Configuration"),
+            ("versions", "Versions"), ("date", "Date"), ("method", "Méthode"), ("limitations", "Limites"))])
+        if comparison.get("note"):
+            st.text(str(comparison["note"]))
+        if provenance:
+            st.json(provenance)
+    exported = {"dataset": dataset, "source": source, "metadata": meta, "provenance": provenance, "comparison": comparison}
+    st.download_button("Télécharger les résultats", json.dumps(exported, indent=2, ensure_ascii=False),
+                       file_name="evaluation-sast.json", mime="application/json", icon=":material/download:")
 
 
 main()

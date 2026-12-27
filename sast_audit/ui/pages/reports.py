@@ -1,101 +1,78 @@
-"""Synthèse fidèle et exports complets d’un audit de la session."""
+"""Rapports de la session et détails vérifiables de leur production."""
 from __future__ import annotations
 
 import json
-
-import pandas as pd
 import streamlit as st
 
-from sast_audit.ui.components import empty_state, get_audit, header, masthead, pipeline, render_agent_execution
+from sast_audit.ui.components import (
+    LEVELS, audit_time, display_status, empty_state, fact_list, finding_name, get_audit, header, html,
+    icon, masthead, ordered, render_agent_execution, section, totals,
+)
 from sast_audit.ui.state import reports_for
 
-STATUS = {
-    "completed": ("Analyse terminée avec des constats", "success"),
-    "completed_no_findings": ("Analyse terminée sans constat détecté", "success"),
-    "partial": ("Analyse partiellement terminée · rapport incomplet", "warning"),
-    "failed": ("Échec de l’analyse · aucun verdict de sécurité à conclure", "error"),
-    "demonstration": ("Démonstration · données d’exemple", "info"),
-}
+
+def _export(kind, name, details, data, filename, mime, symbol):
+    with st.container(key=f"export-{kind}", gap="medium"):
+        html(st, f'<div class="route"><span class="square">{icon(symbol, 23)}</span>'
+                 f'<div><strong>{name}</strong><small>{details}</small></div></div>')
+        st.download_button(f"Télécharger le {name}", data, file_name=filename, mime=mime,
+                           icon=":material/download:", width="stretch")
 
 
 def main() -> None:
     masthead(st)
-    header(st, "Espace de travail / export", "Rapports", "Un rapport unique pour l’audit courant : exécutions, décisions, limites et éléments exportables.")
-    pipeline(st)
+    header(st, "Rapports", "Téléchargez la synthèse à présenter ou les données détaillées du même audit.")
     audit = get_audit(st)
     if not audit:
-        empty_state(st, "Aucun audit à rapporter", "Aucune analyse n’a encore été lancée dans cette session. Commence par la démo, un import ou un scan local.")
+        empty_state(st, "Aucun audit disponible", "Démarrez une analyse pour préparer le rapport.")
         return
-
-    title, kind = STATUS.get(audit["status"], ("Statut indisponible", "warning"))
-    getattr(st, kind)(f"{title} · {audit['label']}")
-    stats = st.columns(4)
-    stats[0].metric("Entrées brutes", audit["raw_findings_count"])
-    stats[1].metric("Constats consolidés", len(audit["verdicts"]))
-    stats[2].metric("Fusionnés", audit["deduplication"].get("merged_finding_count", 0))
-    stats[3].metric("Rapprochements incertains", audit["deduplication"].get("uncertain_match_count", 0))
-    st.caption(f"Audit {audit['audit_id']} · {audit['timestamp']} · mode {audit['mode']}")
-
-    execution_rows = []
-    for name, record in audit["execution"].items():
-        if isinstance(record, dict):
-            execution_rows.append({
-                "Analyseur": record.get("tool", name),
-                "Opération": record.get("operation", "Non disponible"),
-                "Statut": record.get("status", "Non disponible"),
-                "Version": record.get("version") or "Non disponible",
-                "Durée (s)": record.get("duration_seconds", "Non disponible"),
-                "Constats bruts": record.get("finding_count", "Non disponible"),
-                "Erreur": record.get("error") or "—",
-            })
-    st.markdown("<div class='section-title'>État des analyseurs</div>", unsafe_allow_html=True)
-    if execution_rows:
-        st.dataframe(pd.DataFrame(execution_rows), width="stretch", hide_index=True)
-    elif audit["mode"] == "demo":
-        st.info("Les données de démonstration n’ont pas été émises par Semgrep ou CodeQL.")
-    else:
-        st.warning("Aucune métadonnée d’exécution scanner n’est disponible.")
-    for error in audit["errors"]:
-        st.error(error)
-
-    verdicts = audit["verdicts"]
-    if audit["status"] == "completed_no_findings":
-        st.success("Aucun constat n’a été détecté. Cela ne démontre pas que le dépôt est exempt de vulnérabilités.")
-    if verdicts:
-        severity = {name: sum(v.severity == name for v in verdicts) for name in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNKNOWN")}
-        confidence = {name: sum(v.confidence == name for v in verdicts) for name in ("HIGH", "MEDIUM", "LOW", "UNKNOWN")}
-        summary_cols = st.columns(2)
-        summary_cols[0].markdown("<div class='section-title'>Répartition des sévérités</div>", unsafe_allow_html=True)
-        summary_cols[0].dataframe(pd.DataFrame([{"Sévérité": key, "Nombre": value} for key, value in severity.items()]), hide_index=True, width="stretch")
-        summary_cols[1].markdown("<div class='section-title'>Répartition des confiances</div>", unsafe_allow_html=True)
-        summary_cols[1].dataframe(pd.DataFrame([{"Confiance": key, "Nombre": value} for key, value in confidence.items()]), hide_index=True, width="stretch")
-        stage = next((s for s in audit["stages"] if s.get("agent") == "Évaluateur-Sévérité"), {})
-        st.markdown(f"Désaccords de sévérité : **{stage.get('severity_disagreements', 0)}** · désaccords CWE : **{stage.get('cwe_disagreements', 0)}** · revues manuelles recommandées : **{stage.get('manual_review_recommended', 0)}**.")
-        st.markdown("<div class='section-title'>Pistes de correction et revue</div>", unsafe_allow_html=True)
-        for verdict in verdicts:
-            with st.expander(f"{verdict.severity} · {verdict.finding.rule_id} · {verdict.finding.path}:{verdict.finding.line}"):
-                st.write("Arbitrage : " + verdict.rationale)
-                st.write("Déduplication : " + verdict.dedup_reason)
-                st.write("ASVS candidates : " + (", ".join(item.get("reference", "") for item in verdict.asvs_mappings) or "aucune, revue manuelle requise"))
-                st.write("Recommandations : " + ("; ".join(verdict.remediation) or "à déterminer après vérification"))
-                st.write("Revue manuelle : " + ("requise" if verdict.manual_review_recommended else "non signalée"))
-    else:
-        st.info("Aucun verdict consolidé n’est disponible pour cet audit. Consulte les statuts d’exécution ci-dessus.")
-
-    st.markdown("<div class='section-title'>Exécution des agents</div>", unsafe_allow_html=True)
-    render_agent_execution(st)
-    st.markdown("<div class='section-title'>Limites de lecture</div><div class='rationale-card'>Une alerte statique n’est pas la confirmation d’une vulnérabilité. Une absence de résultat ne garantit pas l’absence de défaut. Une correspondance CWE–ASVS est une piste de vérification; ce rapport n’est pas une certification OWASP ASVS.</div>", unsafe_allow_html=True)
-
-    report_json, report_markdown = reports_for(audit)
-    left, right = st.columns(2, gap="large")
+    display_status(st, audit)
+    report, markdown = reports_for(audit)
+    left, right = st.columns(2, gap="medium")
     with left:
-        st.markdown("<div class='surface-card'><div class='eyebrow'>Export · lecture humaine</div><h3>Rapport Markdown</h3><p>Inclut les avertissements, les statuts et les verdicts présents dans cet audit.</p></div>", unsafe_allow_html=True)
-        st.download_button("Télécharger le rapport Markdown  ↓", report_markdown, file_name="rapport-audit-sast.md", mime="text/markdown", width="stretch")
+        _export("md", "rapport Markdown", "Un document à lire et à partager.", markdown,
+                "rapport-audit-sast.md", "text/markdown", "file")
     with right:
-        st.markdown("<div class='surface-card'><div class='eyebrow'>Export · données structurées</div><h3>Rapport JSON</h3><p>Comprend l’identité d’audit, l’exécution, les étapes et les données d’arbitrage disponibles.</p></div>", unsafe_allow_html=True)
-        st.download_button("Télécharger le rapport JSON  ↓", json.dumps(report_json, indent=2, ensure_ascii=False), file_name="rapport-audit-sast.json", mime="application/json", width="stretch")
-    with st.expander("Aperçu Markdown"):
-        st.markdown(report_markdown)
+        _export("json", "fichier JSON", "Les verdicts, les preuves et les états des outils.",
+                json.dumps(report, indent=2, ensure_ascii=False), "rapport-audit-sast.json", "application/json", "code")
+    verdicts = ordered(audit["verdicts"])
+    section(st, "Contenu du rapport", f"Session du {audit_time(audit)} · {audit['label']}")
+    totals(st, [("Alertes brutes", audit["raw_findings_count"], "scan"),
+                ("Doublons fusionnés", audit["deduplication"].get("merged_finding_count", 0), "merge"),
+                ("Constats uniques", len(verdicts), "layers"),
+                ("Liens incertains", audit["deduplication"].get("uncertain_match_count", 0), "alert")])
+    with st.expander("État des analyseurs et des agents", expanded=audit["status"] in ("failed", "partial")):
+        st.caption(f"Audit {audit['audit_id']} · {audit['timestamp']}")
+        render_agent_execution(st)
+    if audit.get("agent_reviews"):
+        reviews = audit["agent_reviews"].values()
+        loops = sum(bool(r["feedback"]) for r in reviews)
+        st.caption(f"Les deux exports incluent le journal des agents et les vérifications humaines. "
+                   f"Réexamens locaux effectués — {loops} sur {len(reviews)} constats.")
+        if audit.get("assisted_review"):
+            team = audit["assisted_review"]
+            st.caption(f"Revue collective incluse · {team['accepted']} décisions Groq acceptées sur {team['requests']} tentatives.")
+    if verdicts:
+        with st.expander("Sévérités et niveaux de confiance"):
+            rows = []
+            for label, attr in (("Sévérité", "severity"), ("Confiance", "confidence")):
+                counts = {LEVELS[key][0]:sum(getattr(v, attr) == key for v in verdicts)
+                          for key in LEVELS if attr == "severity" or key in ("HIGH", "MEDIUM", "LOW", "UNKNOWN")}
+                rows.append((label, " · ".join(f"{key} ({n})" for key, n in counts.items())))
+            fact_list(st, rows)
+        with st.expander("Recommandations par constat"):
+            v = st.selectbox("Constat à examiner", verdicts, format_func=lambda item:
+                             f"{finding_name(item)} · {item.finding.path}:{item.finding.line} · {item.finding.rule_id}")
+            fact_list(st, [("Déduplication", v.dedup_reason),
+                           ("Sévérité", v.severity),
+                           ("Confiance", v.confidence_rationale),
+                           ("Pistes ASVS", ", ".join(m["reference"] for m in v.asvs_mappings) or "À vérifier manuellement"),
+                           ("Correction", " ".join(v.remediation) or "À déterminer après vérification"),
+                           ("Revue humaine", "Recommandée" if v.manual_review_recommended else "Non signalée")])
+    with st.expander("Aperçu du rapport Markdown"):
+        with st.container(height=440, border=False):
+            st.markdown(markdown)
+    st.caption("Chaque alerte demande une vérification humaine. Le rapport ne certifie pas la conformité ASVS.")
 
 
 main()

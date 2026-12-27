@@ -1,164 +1,143 @@
-"""Tableau de bord d’accueil construit depuis l’audit courant."""
+"""Vue d’ensemble de l’audit de session et confrontation des verdicts."""
 from __future__ import annotations
 
+from collections import Counter
 from html import escape
+from pathlib import PurePosixPath
 
 import streamlit as st
 
-from sast_audit.cli import _demo
-from sast_audit.ui.components import get_audit, get_verdicts, masthead, set_run, switch_to
-
-
-AGENT_ROLES = (
-    ("01", "Lanceur-Analyseurs", "Exécution & collecte"),
-    ("02", "Déduplicateur", "Normalisation & fusion"),
-    ("03", "Évaluateur-Sévérité", "Arbitrage & confiance"),
-    ("04", "Rédacteur-ASVS", "Conformité & rapports"),
+from sast_audit.ui.artwork import streams
+from sast_audit.ui.components import (
+    LEVELS, audit_time, badge, display_status, finding_name, get_audit, html, icon,
+    masthead, ordered, section, switch_to,
 )
 
 
-def _metric(label: str, value: str | int, note: str, accent: str = "") -> str:
-    extra = f" style='color:{accent}'" if accent else ""
-    return ("<div class='kpi-card'><div class='kpi-label'>" + escape(label) +
-            "</div><div class='kpi-value'" + extra + ">" + escape(str(value)) +
-            "</div><div class='kpi-note'>" + escape(note) + "</div></div>")
-
-
-def _status_label(audit: dict | None, stage: dict | None) -> str:
+def _heading(audit) -> None:
     if not audit:
-        return "Prêt"
-    if audit["mode"] == "demo":
-        return "Exemple"
-    status = (stage or {}).get("status", "inconnu")
-    return {"success": "Terminé", "imported": "Importé", "partial": "Partiel",
-            "failed": "Échec", "not_recorded": "Non lancé"}.get(status, "Non lancé")
+        context = "Choisissez la source des alertes à examiner."
+    elif audit["mode"] == "demo":
+        context = "Données simulées · Aucun analyseur exécuté"
+    else:
+        context = ("Import du " if audit["mode"] == "import" else "Analyse du ") + audit_time(audit)
+    with st.container(horizontal=True, vertical_alignment="center", key="overview-head", gap="small"):
+        html(st, '<div class="page-heading"><h1>Synthèse de l’audit</h1>'
+                 f'<p>{context}</p></div>')
+        if st.button("Importer", icon=":material/upload:", key="home-import-reports"):
+            st.session_state["analysis_mode"] = "Importer"
+            switch_to(st, "analysis.py")
+        if st.button("Nouvelle analyse", icon=":material/add:", type="primary", key="home-new-analysis"):
+            st.session_state["analysis_mode"] = "Scanner un dépôt"
+            switch_to(st, "analysis.py")
 
 
-def _agent_detail(index: int, audit: dict | None, stages: dict) -> str:
-    if not audit:
-        return "Disponible dans le pipeline d’analyse."
-    stage = stages.get(AGENT_ROLES[index][1], {})
-    if index == 0:
-        analyzers = stage.get("analyzers", [])
-        if not analyzers:
-            return "Données de démonstration; aucun scanner exécuté."
-        return " · ".join(f"{item.get('tool', 'Analyseur')} : {item.get('status', 'inconnu')}"
-                          for item in analyzers)
-    if index == 1:
-        return (f"{stage.get('input_findings', 0)} entrées · {stage.get('unique_findings', 0)} uniques · "
-                f"{stage.get('merged_finding_count', 0)} fusionnés")
-    if index == 2:
-        return (f"{stage.get('item_count', 0)} verdict(s) · "
-                f"{stage.get('severity_disagreements', 0)} désaccord(s) de sévérité")
-    return (f"{stage.get('mapped_findings', 0)} piste(s) · "
-            f"{stage.get('unmapped_findings_require_manual_review', 0)} à revoir · rapport prêt")
+def _quantity(n, singular, plural):
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def _flow(audit) -> None:
+    verdicts = audit["verdicts"]
+    counts = Counter(f.tool.casefold() for f in audit["normalized_findings"])
+    sources = []
+    for name, glyph in (("Semgrep", "scan"), ("CodeQL", "code")):
+        count = counts[name.casefold()]
+        record = audit["execution"].get(name, {})
+        if record.get("status") == "failed":
+            info = "Échec"
+        elif count or record.get("status") in {"success", "imported"}:
+            info = _quantity(count, "alerte", "alertes")
+        else:
+            info = "Non fourni" if audit["mode"] == "import" else "Indisponible"
+        state = "" if count else " muted"
+        sources.append(f'<div class="source{state}"><span>{icon(glyph, 23)}</span><div>'
+                       f'<strong>{name}</strong><small>{info}</small></div></div>')
+    n = len(verdicts)
+    rays = streams(bool(counts["semgrep"]), bool(counts["codeql"]), bool(n))
+    merged = audit["deduplication"].get("merged_finding_count", 0)
+    stats = [
+        ("scan", _quantity(audit["raw_findings_count"], "alerte brute", "alertes brutes")),
+        ("merge", _quantity(merged, "doublon fusionné", "doublons fusionnés")),
+        ("alert", _quantity(sum(v.scanner_agreement.get("severity") == "disagreement" for v in verdicts),
+                            "désaccord de sévérité", "désaccords de sévérité")),
+    ]
+    facts = ''.join(f'<span>{icon(symbol, 17)}{text}</span>' for symbol, text in stats)
+    with st.container(key="fusion", gap=None):
+        html(st, f'<div class="optics"><div class="sources">{"".join(sources)}</div>'
+                 '<div class="beams" aria-hidden="true">'
+                 f'<div class="filaments" style="background-image:{rays}"></div>'
+                 '<div class="crystal"></div></div>'
+                 f'<div class="outcome"><strong>{n}</strong><span>'
+                 f'{"constat unique" if n == 1 else "constats uniques"}</span></div></div>')
+        with st.container(key="flow-footer", horizontal=True, vertical_alignment="center", gap="small"):
+            html(st, f'<div class="flow-facts">{facts}</div>')
+            if st.button("Comprendre la fusion", type="tertiary", key="home-agents", icon=":material/account_tree:"):
+                switch_to(st, "method.py")
+
+
+def _levels(verdict, scanner) -> str:
+    levels = verdict.original_severities.get(scanner, [])
+    labels = " ".join(escape(LEVELS.get(level, LEVELS["UNKNOWN"])[0]) for level in levels)
+    value = labels or '<span class="no-vote" title="Aucune alerte associée">—</span>'
+    return f'<span class="rating"><small>{scanner}</small>{value}</span>'
+
+
+def _priorities(verdicts) -> None:
+    with st.container(key="priorities", gap=None):
+        with st.container(horizontal=True, vertical_alignment="center", key="priorities-title"):
+            html(st, "<h2>Constats prioritaires</h2>")
+            if st.button("Tout voir", icon=":material/arrow_forward:", type="tertiary", key="see-findings"):
+                st.session_state.pop("selected_finding", None)
+                switch_to(st, "findings.py")
+        html(st, '<div class="compare legend"><span>Constat</span><span>Semgrep</span>'
+                 '<span>CodeQL</span><span>Sévérité retenue</span></div>')
+        for index, verdict in enumerate(ordered(verdicts)[:3]):
+            finding = verdict.finding
+            name = finding_name(verdict)
+            location = f"{PurePosixPath(finding.path.replace(chr(92), '/')).name}:{finding.line}"
+            symbol = "sql" if "CWE-89" in finding.cwes else "terminal"
+            weakness = ", ".join(finding.cwes)
+            with st.container(key=f"priority-{index}", horizontal=True, vertical_alignment="center", gap=None):
+                html(st, f'<div class="compare entry"><div class="issue"><span class="square">{icon(symbol, 20)}</span>'
+                         f'<div><strong>{escape(name)}</strong><small>{escape(location)}'
+                         f'{" · " + escape(weakness) if weakness else ""}</small></div></div>'
+                         f'{_levels(verdict, "Semgrep")}{_levels(verdict, "CodeQL")}'
+                         f'<div class="retained">{badge(verdict.severity)}</div></div>')
+                if st.button("Ouvrir " + name, icon=":material/chevron_right:", key=f"open-{index}", type="tertiary"):
+                    st.session_state["selected_finding"] = verdict.dedup_id
+                    switch_to(st, "findings.py")
+
+
+def _distribution(verdicts) -> None:
+    counts = Counter(v.severity for v in verdicts)
+    legend = ''.join(
+        f'<span><i style="background:{color}"></i>{label} <b>{counts[level]}</b></span>'
+        for level, (label, color) in LEVELS.items()
+        if counts[level] or level not in {"INFO", "UNKNOWN"}
+    )
+    with st.container(horizontal=True, vertical_alignment="center", key="summary-footer"):
+        html(st, f'<div class="distribution" aria-label="Répartition par sévérité">{legend}</div>')
+        if st.button("Voir le rapport", icon=":material/description:", key="home-report"):
+            switch_to(st, "reports.py")
 
 
 def main() -> None:
     masthead(st)
     audit = get_audit(st)
-    verdicts = get_verdicts(st)
-    stages = {stage.get("agent"): stage for stage in (audit or {}).get("stages", [])}
-
-    st.markdown(
-        "<div class='eyebrow'>SÉCURITÉ APPLICATIVE · WORKSPACE</div>"
-        "<h1 class='hero-title'>Deux analyseurs.<br><span class='hero-fade'>Un seul verdict.</span></h1>"
-        "<p class='hero-copy'>Plateforme d’intelligence de sécurité et de conformité du code. "
-        "Semgrep et CodeQL alimentent un arbitrage traçable, prêt pour la revue.</p>",
-        unsafe_allow_html=True,
-    )
-    mode = (audit or {}).get("label", "Aucun audit dans cette session")
-    status = (audit or {}).get("status", "workspace prêt")
-    st.markdown(
-        "<div class='badge-row'><span class='soft-badge'>Pipeline · 4 agents déterministes</span>"
-        "<span class='soft-badge'>OWASP ASVS · 5.0.0</span>"
-        f"<span class='soft-badge'>Audit · {escape(status)}</span>"
-        f"<span class='soft-badge'>Espace · {escape(mode)}</span></div>",
-        unsafe_allow_html=True,
-    )
-    actions = st.columns([1, 1, 1, 3])
-    if actions[0].button("Nouvelle analyse", type="primary", key="home-new-analysis"):
-        st.session_state["analysis_mode"] = "Analyser un dépôt"
-        switch_to(st, "analysis.py")
-    if actions[1].button("Importer des rapports", key="home-import-reports"):
-        st.session_state["analysis_mode"] = "Importer des rapports"
-        switch_to(st, "analysis.py")
-    if actions[2].button("Voir une démo", key="home-load-demo"):
-        set_run(st, "DÉMO · EXEMPLE", _demo())
-        switch_to(st, "analysis.py")
-
-    st.markdown("<div class='section-title'>Vue d’ensemble</div><div class='section-copy'>Les indicateurs suivent l’audit de cette session; aucun score fictif n’est affiché.</div>", unsafe_allow_html=True)
-    if audit:
-        high = sum(v.severity in {"CRITICAL", "HIGH"} for v in verdicts)
-        values = [
-            _metric("Alertes brutes", audit["raw_findings_count"], "Résultats importés ou émis par les outils"),
-            _metric("Constats uniques", len(verdicts), "Après déduplication et arbitrage"),
-            _metric("Sévérité élevée", high, "Critiques + élevés", "#FF9A73" if high else ""),
-            _metric("Doublons fusionnés", audit["deduplication"].get("merged_finding_count", 0), "Sources conservées dans le détail"),
-        ]
-    else:
-        values = [_metric(name, "—", "Aucune analyse dans cette session") for name in
-                  ("Alertes brutes", "Constats uniques", "Sévérité élevée", "Doublons fusionnés")]
-    cols = st.columns(4, gap="small")
-    for col, value in zip(cols, values):
-        with col:
-            st.markdown(value, unsafe_allow_html=True)
-
-    section_left, section_right = st.columns([1.05, .95], gap="large")
-    with section_left:
-        st.markdown("<div class='section-title'>Distribution de sévérité</div><div class='section-copy'>Les alertes restent à confirmer par une personne.</div>", unsafe_allow_html=True)
-        palette = {"CRITICAL": "#FF655D", "HIGH": "#FF784D", "MEDIUM": "#E7A847", "LOW": "#68B994"}
-        names = {"CRITICAL": "Critique", "HIGH": "Élevée", "MEDIUM": "Moyenne", "LOW": "Faible"}
-        counts = {level: sum(v.severity == level for v in verdicts) for level in palette}
-        maximum = max(counts.values(), default=0)
-        if not audit:
-            st.markdown("<div class='empty-state'><div class='empty-state-title'>Aucune mesure disponible</div><div class='empty-state-copy'>Lance une analyse ou importe des résultats pour afficher la répartition.</div></div>", unsafe_allow_html=True)
-        else:
-            rows = "".join(
-                "<div class='severity-row'><span class='severity-name'>" + names[level] +
-                "</span><div class='severity-track'><div class='severity-fill' style='width:" +
-                (f"{counts[level] / maximum * 100:.0f}%" if maximum else "0%") +
-                ";background:" + palette[level] + "'></div></div><span class='severity-count'>" +
-                str(counts[level]) + "</span></div>" for level in palette
-            )
-            st.markdown(f"<div class='surface-card'>{rows}</div>", unsafe_allow_html=True)
-
-    with section_right:
-        st.markdown("<div class='section-title'>Résumé de l’audit</div><div class='section-copy'>Statut et identité de la session de travail.</div>", unsafe_allow_html=True)
-        if audit:
-            st.markdown(
-                "<div class='surface-card'><div class='detail-field'>État</div><div class='detail-value'>" +
-                escape(audit["status"]) + " · " + escape(audit["label"]) +
-                "</div><div class='detail-field'>Identifiant</div><div class='detail-value evidence-code'>" +
-                escape(audit["audit_id"]) + "</div><div class='detail-field'>Créé</div><div class='detail-value'>" +
-                escape(audit["timestamp"]) + "</div><div class='detail-field'>Limite</div>"
-                "<div class='detail-value'>Un résultat vide ou une analyse partielle ne garantit pas l’absence de vulnérabilités.</div></div>",
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown("<div class='empty-state'><div class='empty-state-title'>Workspace prêt</div><div class='empty-state-copy'>Démarre une analyse, importe Semgrep JSON ou CodeQL SARIF, ou explore une démo.</div></div>", unsafe_allow_html=True)
-
-    st.markdown("<div class='section-title'>Pipeline d’analyse</div><div class='section-copy'>Étapes, compteurs et états proviennent de l’objet d’orchestration courant.</div>", unsafe_allow_html=True)
-    cards = st.columns(4, gap="small")
-    for index, (number, name, role) in enumerate(AGENT_ROLES):
-        stage = stages.get(name)
-        count = (stage or {}).get("item_count")
-        label = _status_label(audit, stage)
-        detail = _agent_detail(index, audit, stages)
-        count_suffix = f" · {count} élément(s) traité(s)" if count is not None and index in (1, 2, 3) else ""
-        with cards[index]:
-            st.markdown(
-                f"<div class='agent-step'><div class='agent-index'>AGENT {number}</div>"
-                f"<div class='agent-title'>{escape(name)}</div><div class='agent-role'>{escape(role)}</div>"
-                f"<div class='agent-detail'>{escape(detail + count_suffix)}</div>"
-                f"<span class='agent-status'>{escape(label)}</span></div>", unsafe_allow_html=True,
-            )
-
-    st.markdown(
-        "<div class='footer'><span>SAST · Sécurité applicative</span>"
-        "<span>OWASP Benchmark & Juliet · résultats historiques documentés</span></div>",
-        unsafe_allow_html=True,
-    )
+    _heading(audit)
+    if not audit:
+        section(st, "Aucun audit en cours", "Lancez une analyse, importez un rapport ou ouvrez le guide de démo.")
+        return
+    if audit["mode"] != "demo":
+        display_status(st, audit)
+    if audit["status"] == "failed":
+        if st.button("Examiner les erreurs", key="failed-report"):
+            switch_to(st, "reports.py")
+        return
+    _flow(audit)
+    if audit["verdicts"]:
+        _priorities(audit["verdicts"])
+    _distribution(audit["verdicts"])
 
 
 main()

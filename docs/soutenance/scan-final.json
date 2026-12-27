@@ -1,0 +1,928 @@
+{
+  "project": "SAST orchestré",
+  "asvs_version": "5.0.0",
+  "findings": [
+    {
+      "finding": {
+        "tool": "Semgrep",
+        "rule_id": "demo.python.sql-string-concatenation",
+        "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+        "severity": "HIGH",
+        "path": "reproducible-evaluation/dataset/BenchmarkTest00001.py",
+        "line": 2,
+        "cwes": [
+          "CWE-89"
+        ],
+        "confidence": "MEDIUM",
+        "fingerprint": "requires login",
+        "asvs_candidates": [
+          "OWASP ASVS v5.0.0-V1.2.4 — Prévention des injections dans les requêtes (candidat direct à vérifier)"
+        ],
+        "end_line": 2,
+        "fingerprints": {
+          "semgrep": "requires login"
+        },
+        "raw_evidence": {
+          "check_id": "demo.python.sql-string-concatenation",
+          "path": "examples\\reproducible-evaluation\\dataset\\BenchmarkTest00001.py",
+          "start": {
+            "line": 2,
+            "col": 12,
+            "offset": 48
+          },
+          "end": {
+            "line": 2,
+            "col": 85,
+            "offset": 121
+          },
+          "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+          "severity": "ERROR",
+          "metadata": {
+            "cwe": [
+              "CWE-89"
+            ],
+            "confidence": "MEDIUM",
+            "category": "security",
+            "technology": [
+              "python"
+            ]
+          },
+          "fingerprint": "requires login",
+          "dataflow_trace": null
+        },
+        "source_locations": [],
+        "sink_locations": []
+      },
+      "sources": [
+        "Semgrep"
+      ],
+      "severity": "HIGH",
+      "confidence": "MEDIUM",
+      "decision": "À examiner",
+      "rationale": "Sévérité maximale conservée (HIGH); verdicts sources: sévérités={'Semgrep': ['HIGH']}, CWE={'Semgrep': ['CWE-89']}. Accord sévérité=single_source, CWE=single_source. Qualité des preuves=adequate: Règle, message, emplacement et CWE présents; source/sink non tous disponibles. Règle de fusion: Aucun autre constat associé; constat conservé séparément..",
+      "dedup_id": "sast-b784ddc7a666b457",
+      "dedup_reason": "Aucun autre constat associé; constat conservé séparément.",
+      "original_severities": {
+        "Semgrep": [
+          "HIGH"
+        ]
+      },
+      "unresolved_disagreement": false,
+      "confidence_rationale": "Un outil fournit une confiance déclarée et des éléments suffisants; une corroboration indépendante manque.",
+      "evidence": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "demo.python.sql-string-concatenation",
+          "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+          "severity": "HIGH",
+          "path": "reproducible-evaluation/dataset/BenchmarkTest00001.py",
+          "line": 2,
+          "cwes": [
+            "CWE-89"
+          ],
+          "confidence": "MEDIUM",
+          "fingerprint": "requires login",
+          "asvs_candidates": [],
+          "end_line": 2,
+          "fingerprints": {
+            "semgrep": "requires login"
+          },
+          "raw_evidence": {
+            "check_id": "demo.python.sql-string-concatenation",
+            "path": "examples\\reproducible-evaluation\\dataset\\BenchmarkTest00001.py",
+            "start": {
+              "line": 2,
+              "col": 12,
+              "offset": 48
+            },
+            "end": {
+              "line": 2,
+              "col": 85,
+              "offset": 121
+            },
+            "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+            "severity": "ERROR",
+            "metadata": {
+              "cwe": [
+                "CWE-89"
+              ],
+              "confidence": "MEDIUM",
+              "category": "security",
+              "technology": [
+                "python"
+              ]
+            },
+            "fingerprint": "requires login",
+            "dataflow_trace": null
+          },
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "asvs_mappings": [
+        {
+          "cwe": "CWE-89",
+          "requirement": "V1.2.4",
+          "title": "Prévention des injections dans les requêtes",
+          "official_description": "Verify that data selection or database queries (e.g., SQL, HQL, NoSQL, Cypher) use parameterized queries, ORMs, entity frameworks, or are otherwise protected from SQL Injection and other database injection attacks. This is also relevant when writing stored procedures.",
+          "explanation": "L'exigence traite explicitement les requêtes SQL et autres requêtes de données.",
+          "remediation": "Utiliser des requêtes paramétrées ou un ORM et séparer les données de la structure de la requête.",
+          "mapping_type": "direct_candidate",
+          "version": "5.0.0",
+          "reference": "v5.0.0-V1.2.4",
+          "source": "https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json"
+        }
+      ],
+      "remediation": [
+        "Utiliser des requêtes paramétrées ou un ORM et séparer les données de la structure de la requête."
+      ],
+      "scanner_agreement": {
+        "severity": "single_source",
+        "cwe": "single_source"
+      },
+      "original_confidences": {
+        "Semgrep": [
+          "MEDIUM"
+        ]
+      },
+      "evidence_quality": "adequate",
+      "evidence_quality_explanation": "Règle, message, emplacement et CWE présents; source/sink non tous disponibles.",
+      "manual_review_recommended": true,
+      "manual_review_reasons": [
+        "Sévérité élevée conservée sans abaissement automatique.",
+        "Une alerte SAST n'est pas une preuve d'exploitabilité; validation humaine requise."
+      ],
+      "original_verdicts": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "demo.python.sql-string-concatenation",
+          "severity": "HIGH",
+          "confidence": "MEDIUM",
+          "cwes": [
+            "CWE-89"
+          ],
+          "path": "reproducible-evaluation/dataset/BenchmarkTest00001.py",
+          "line": 2,
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "potential_duplicates": []
+    },
+    {
+      "finding": {
+        "tool": "Semgrep",
+        "rule_id": "demo.python.sql-string-concatenation",
+        "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+        "severity": "HIGH",
+        "path": "vulnerable_app.py",
+        "line": 11,
+        "cwes": [
+          "CWE-89"
+        ],
+        "confidence": "MEDIUM",
+        "fingerprint": "requires login",
+        "asvs_candidates": [
+          "OWASP ASVS v5.0.0-V1.2.4 — Prévention des injections dans les requêtes (candidat direct à vérifier)"
+        ],
+        "end_line": 11,
+        "fingerprints": {
+          "semgrep": "requires login"
+        },
+        "raw_evidence": {
+          "check_id": "demo.python.sql-string-concatenation",
+          "path": "examples\\vulnerable_app.py",
+          "start": {
+            "line": 11,
+            "col": 12,
+            "offset": 306
+          },
+          "end": {
+            "line": 11,
+            "col": 74,
+            "offset": 368
+          },
+          "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+          "severity": "ERROR",
+          "metadata": {
+            "cwe": [
+              "CWE-89"
+            ],
+            "confidence": "MEDIUM",
+            "category": "security",
+            "technology": [
+              "python"
+            ]
+          },
+          "fingerprint": "requires login",
+          "dataflow_trace": null
+        },
+        "source_locations": [],
+        "sink_locations": []
+      },
+      "sources": [
+        "Semgrep"
+      ],
+      "severity": "HIGH",
+      "confidence": "MEDIUM",
+      "decision": "À examiner",
+      "rationale": "Sévérité maximale conservée (HIGH); verdicts sources: sévérités={'Semgrep': ['HIGH']}, CWE={'Semgrep': ['CWE-89']}. Accord sévérité=single_source, CWE=single_source. Qualité des preuves=adequate: Règle, message, emplacement et CWE présents; source/sink non tous disponibles. Règle de fusion: Aucun autre constat associé; constat conservé séparément..",
+      "dedup_id": "sast-bce34daee0a5e6c4",
+      "dedup_reason": "Aucun autre constat associé; constat conservé séparément.",
+      "original_severities": {
+        "Semgrep": [
+          "HIGH"
+        ]
+      },
+      "unresolved_disagreement": false,
+      "confidence_rationale": "Un outil fournit une confiance déclarée et des éléments suffisants; une corroboration indépendante manque.",
+      "evidence": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "demo.python.sql-string-concatenation",
+          "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+          "severity": "HIGH",
+          "path": "vulnerable_app.py",
+          "line": 11,
+          "cwes": [
+            "CWE-89"
+          ],
+          "confidence": "MEDIUM",
+          "fingerprint": "requires login",
+          "asvs_candidates": [],
+          "end_line": 11,
+          "fingerprints": {
+            "semgrep": "requires login"
+          },
+          "raw_evidence": {
+            "check_id": "demo.python.sql-string-concatenation",
+            "path": "examples\\vulnerable_app.py",
+            "start": {
+              "line": 11,
+              "col": 12,
+              "offset": 306
+            },
+            "end": {
+              "line": 11,
+              "col": 74,
+              "offset": 368
+            },
+            "message": "RequÃªte SQL construite par concatÃ©nation ; vÃ©rifier une entrÃ©e non fiable.",
+            "severity": "ERROR",
+            "metadata": {
+              "cwe": [
+                "CWE-89"
+              ],
+              "confidence": "MEDIUM",
+              "category": "security",
+              "technology": [
+                "python"
+              ]
+            },
+            "fingerprint": "requires login",
+            "dataflow_trace": null
+          },
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "asvs_mappings": [
+        {
+          "cwe": "CWE-89",
+          "requirement": "V1.2.4",
+          "title": "Prévention des injections dans les requêtes",
+          "official_description": "Verify that data selection or database queries (e.g., SQL, HQL, NoSQL, Cypher) use parameterized queries, ORMs, entity frameworks, or are otherwise protected from SQL Injection and other database injection attacks. This is also relevant when writing stored procedures.",
+          "explanation": "L'exigence traite explicitement les requêtes SQL et autres requêtes de données.",
+          "remediation": "Utiliser des requêtes paramétrées ou un ORM et séparer les données de la structure de la requête.",
+          "mapping_type": "direct_candidate",
+          "version": "5.0.0",
+          "reference": "v5.0.0-V1.2.4",
+          "source": "https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json"
+        }
+      ],
+      "remediation": [
+        "Utiliser des requêtes paramétrées ou un ORM et séparer les données de la structure de la requête."
+      ],
+      "scanner_agreement": {
+        "severity": "single_source",
+        "cwe": "single_source"
+      },
+      "original_confidences": {
+        "Semgrep": [
+          "MEDIUM"
+        ]
+      },
+      "evidence_quality": "adequate",
+      "evidence_quality_explanation": "Règle, message, emplacement et CWE présents; source/sink non tous disponibles.",
+      "manual_review_recommended": true,
+      "manual_review_reasons": [
+        "Sévérité élevée conservée sans abaissement automatique.",
+        "Une alerte SAST n'est pas une preuve d'exploitabilité; validation humaine requise."
+      ],
+      "original_verdicts": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "demo.python.sql-string-concatenation",
+          "severity": "HIGH",
+          "confidence": "MEDIUM",
+          "cwes": [
+            "CWE-89"
+          ],
+          "path": "vulnerable_app.py",
+          "line": 11,
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "potential_duplicates": []
+    },
+    {
+      "finding": {
+        "tool": "Semgrep",
+        "rule_id": "demo.python.subprocess-shell-true",
+        "message": "Appel subprocess avec shell=True ; vÃ©rifier si la commande contient une entrÃ©e non fiable.",
+        "severity": "MEDIUM",
+        "path": "vulnerable_app.py",
+        "line": 17,
+        "cwes": [
+          "CWE-78"
+        ],
+        "confidence": "MEDIUM",
+        "fingerprint": "requires login",
+        "asvs_candidates": [
+          "OWASP ASVS v5.0.0-V1.2.5 — Prévention de l'injection de commande système (candidat direct à vérifier)"
+        ],
+        "end_line": 17,
+        "fingerprints": {
+          "semgrep": "requires login"
+        },
+        "raw_evidence": {
+          "check_id": "demo.python.subprocess-shell-true",
+          "path": "examples\\vulnerable_app.py",
+          "start": {
+            "line": 17,
+            "col": 12,
+            "offset": 526
+          },
+          "end": {
+            "line": 17,
+            "col": 79,
+            "offset": 593
+          },
+          "message": "Appel subprocess avec shell=True ; vÃ©rifier si la commande contient une entrÃ©e non fiable.",
+          "severity": "WARNING",
+          "metadata": {
+            "cwe": [
+              "CWE-78"
+            ],
+            "confidence": "MEDIUM",
+            "category": "security",
+            "technology": [
+              "python"
+            ]
+          },
+          "fingerprint": "requires login",
+          "dataflow_trace": null
+        },
+        "source_locations": [],
+        "sink_locations": []
+      },
+      "sources": [
+        "Semgrep"
+      ],
+      "severity": "MEDIUM",
+      "confidence": "MEDIUM",
+      "decision": "À confirmer",
+      "rationale": "Sévérité maximale conservée (MEDIUM); verdicts sources: sévérités={'Semgrep': ['MEDIUM']}, CWE={'Semgrep': ['CWE-78']}. Accord sévérité=single_source, CWE=single_source. Qualité des preuves=adequate: Règle, message, emplacement et CWE présents; source/sink non tous disponibles. Règle de fusion: Aucun autre constat associé; constat conservé séparément..",
+      "dedup_id": "sast-b3b7bc2fb1dd90fe",
+      "dedup_reason": "Aucun autre constat associé; constat conservé séparément.",
+      "original_severities": {
+        "Semgrep": [
+          "MEDIUM"
+        ]
+      },
+      "unresolved_disagreement": false,
+      "confidence_rationale": "Un outil fournit une confiance déclarée et des éléments suffisants; une corroboration indépendante manque.",
+      "evidence": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "demo.python.subprocess-shell-true",
+          "message": "Appel subprocess avec shell=True ; vÃ©rifier si la commande contient une entrÃ©e non fiable.",
+          "severity": "MEDIUM",
+          "path": "vulnerable_app.py",
+          "line": 17,
+          "cwes": [
+            "CWE-78"
+          ],
+          "confidence": "MEDIUM",
+          "fingerprint": "requires login",
+          "asvs_candidates": [],
+          "end_line": 17,
+          "fingerprints": {
+            "semgrep": "requires login"
+          },
+          "raw_evidence": {
+            "check_id": "demo.python.subprocess-shell-true",
+            "path": "examples\\vulnerable_app.py",
+            "start": {
+              "line": 17,
+              "col": 12,
+              "offset": 526
+            },
+            "end": {
+              "line": 17,
+              "col": 79,
+              "offset": 593
+            },
+            "message": "Appel subprocess avec shell=True ; vÃ©rifier si la commande contient une entrÃ©e non fiable.",
+            "severity": "WARNING",
+            "metadata": {
+              "cwe": [
+                "CWE-78"
+              ],
+              "confidence": "MEDIUM",
+              "category": "security",
+              "technology": [
+                "python"
+              ]
+            },
+            "fingerprint": "requires login",
+            "dataflow_trace": null
+          },
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "asvs_mappings": [
+        {
+          "cwe": "CWE-78",
+          "requirement": "V1.2.5",
+          "title": "Prévention de l'injection de commande système",
+          "official_description": "Verify that the application protects against OS command injection and that operating system calls use parameterized OS queries or use contextual command line output encoding.",
+          "explanation": "L'exigence traite explicitement l'injection de commande OS.",
+          "remediation": "Éviter le shell; passer les arguments séparément et valider chaque valeur avec une liste autorisée.",
+          "mapping_type": "direct_candidate",
+          "version": "5.0.0",
+          "reference": "v5.0.0-V1.2.5",
+          "source": "https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.json"
+        }
+      ],
+      "remediation": [
+        "Éviter le shell; passer les arguments séparément et valider chaque valeur avec une liste autorisée."
+      ],
+      "scanner_agreement": {
+        "severity": "single_source",
+        "cwe": "single_source"
+      },
+      "original_confidences": {
+        "Semgrep": [
+          "MEDIUM"
+        ]
+      },
+      "evidence_quality": "adequate",
+      "evidence_quality_explanation": "Règle, message, emplacement et CWE présents; source/sink non tous disponibles.",
+      "manual_review_recommended": true,
+      "manual_review_reasons": [
+        "Une alerte SAST n'est pas une preuve d'exploitabilité; validation humaine requise."
+      ],
+      "original_verdicts": [
+        {
+          "tool": "Semgrep",
+          "rule_id": "demo.python.subprocess-shell-true",
+          "severity": "MEDIUM",
+          "confidence": "MEDIUM",
+          "cwes": [
+            "CWE-78"
+          ],
+          "path": "vulnerable_app.py",
+          "line": 17,
+          "source_locations": [],
+          "sink_locations": []
+        }
+      ],
+      "potential_duplicates": []
+    }
+  ],
+  "summary": {
+    "findings": 3,
+    "unknown": 0,
+    "info": 0,
+    "low": 0,
+    "medium": 1,
+    "high": 2,
+    "critical": 0
+  },
+  "deduplication": {
+    "input_findings": 3,
+    "unique_findings": 3,
+    "merged_finding_count": 0,
+    "uncertain_match_count": 0,
+    "groups": [
+      {
+        "dedup_id": "sast-b784ddc7a666b457",
+        "finding_count": 1,
+        "match_reasons": [],
+        "uncertain_matches": []
+      },
+      {
+        "dedup_id": "sast-bce34daee0a5e6c4",
+        "finding_count": 1,
+        "match_reasons": [],
+        "uncertain_matches": []
+      },
+      {
+        "dedup_id": "sast-b3b7bc2fb1dd90fe",
+        "finding_count": 1,
+        "match_reasons": [],
+        "uncertain_matches": []
+      }
+    ]
+  },
+  "execution": {
+    "Semgrep": {
+      "tool": "Semgrep",
+      "status": "success",
+      "operation": "scan",
+      "command": [
+        ".venv\\Scripts\\semgrep.exe",
+        "scan",
+        "--json",
+        "--config",
+        "semgrep_rules.yml",
+        "examples"
+      ],
+      "commands": [
+        [
+          ".venv\\Scripts\\semgrep.exe",
+          "scan",
+          "--json",
+          "--config",
+          "semgrep_rules.yml",
+          "examples"
+        ]
+      ],
+      "version": "unknown",
+      "duration_seconds": 92.562,
+      "exit_code": 0,
+      "finding_count": 3
+    },
+    "CodeQL": {
+      "tool": "CodeQL",
+      "status": "success",
+      "operation": "scan",
+      "command": [
+        "data\\codeql\\codeql\\codeql.exe",
+        "database",
+        "analyze",
+        "build\\codeql-ui-f5cfb7e2",
+        "--format=sarif-latest",
+        "--output=%TEMP%\\sast-audit-l8mvwpge\\codeql.sarif",
+        "--ram=2048",
+        "--threads=1"
+      ],
+      "commands": [
+        [
+          "data\\codeql\\codeql\\codeql.exe",
+          "database",
+          "create",
+          "build\\codeql-ui-f5cfb7e2",
+          "--language=python",
+          "--source-root=examples",
+          "--build-mode=none"
+        ],
+        [
+          "data\\codeql\\codeql\\codeql.exe",
+          "database",
+          "analyze",
+          "build\\codeql-ui-f5cfb7e2",
+          "--format=sarif-latest",
+          "--output=%TEMP%\\sast-audit-l8mvwpge\\codeql.sarif",
+          "--ram=2048",
+          "--threads=1"
+        ]
+      ],
+      "version": "CodeQL command-line toolchain release 2.27.4.",
+      "duration_seconds": 102.124,
+      "exit_code": 0,
+      "finding_count": 0
+    }
+  },
+  "orchestration": [
+    {
+      "agent": "Lanceur-Analyseurs",
+      "status": "success",
+      "item_count": 3,
+      "operation": "scan",
+      "analyzers": [
+        {
+          "tool": "Semgrep",
+          "operation": "scan",
+          "status": "success",
+          "version": "unknown",
+          "duration_seconds": 92.562,
+          "finding_count": 3,
+          "error": null
+        },
+        {
+          "tool": "CodeQL",
+          "operation": "scan",
+          "status": "success",
+          "version": "CodeQL command-line toolchain release 2.27.4.",
+          "duration_seconds": 102.124,
+          "finding_count": 0,
+          "error": null
+        }
+      ],
+      "description": "Les exécutions de scanners et les imports de rapports sont différenciés."
+    },
+    {
+      "agent": "Déduplicateur",
+      "status": "success",
+      "item_count": 3,
+      "input_findings": 3,
+      "unique_findings": 3,
+      "merged_finding_count": 0,
+      "uncertain_match_count": 0,
+      "groups": [
+        {
+          "dedup_id": "sast-b784ddc7a666b457",
+          "finding_count": 1,
+          "match_reasons": [],
+          "uncertain_matches": []
+        },
+        {
+          "dedup_id": "sast-bce34daee0a5e6c4",
+          "finding_count": 1,
+          "match_reasons": [],
+          "uncertain_matches": []
+        },
+        {
+          "dedup_id": "sast-b3b7bc2fb1dd90fe",
+          "finding_count": 1,
+          "match_reasons": [],
+          "uncertain_matches": []
+        }
+      ]
+    },
+    {
+      "agent": "Évaluateur-Sévérité",
+      "status": "success",
+      "item_count": 3,
+      "policy": "sévérité maximale conservée; confiance établie séparément à partir des preuves, CWE et désaccords",
+      "severity_disagreements": 0,
+      "cwe_disagreements": 0,
+      "manual_review_recommended": 3
+    },
+    {
+      "agent": "Rédacteur-ASVS",
+      "status": "success",
+      "item_count": 3,
+      "asvs_version": "5.0.0",
+      "mapped_findings": 3,
+      "unmapped_findings_require_manual_review": 0
+    }
+  ],
+  "collaboration": [
+    {
+      "case_id": "sast-b784ddc7a666b457",
+      "route": "review_evidence",
+      "feedback": "",
+      "observations": {
+        "flows": {
+          "complete": 0
+        },
+        "anchors": {
+          "common_cwe": true,
+          "same_line": true
+        }
+      },
+      "events": [
+        {
+          "agent": "Lanceur-Analyseurs",
+          "action": "flows",
+          "label": "Inventorier les trajets de données",
+          "origin": "Local",
+          "result": "Trajets avec origine et destination documentées — 0 sur 1."
+        },
+        {
+          "agent": "Déduplicateur",
+          "action": "anchors",
+          "label": "Comparer les emplacements et les catégories",
+          "origin": "Local",
+          "result": "Une seule alerte dans ce constat. Aucun doublon à retirer."
+        },
+        {
+          "agent": "Évaluateur-Sévérité",
+          "action": "review_evidence",
+          "label": "Compléter les preuves avant de conclure",
+          "origin": "Local",
+          "result": "Transmission directe. Sévérité HIGH · confiance MEDIUM. Revue humaine requise."
+        },
+        {
+          "agent": "Rédacteur-ASVS",
+          "action": "trace",
+          "label": "Suivre les données de leur origine à leur destination",
+          "origin": "Local",
+          "result": "Suivre la donnée depuis sa source jusqu’à l’opération concernée et relever les protections intermédiaires."
+        }
+      ],
+      "checks": [
+        "Suivre la donnée depuis sa source jusqu’à l’opération concernée et relever les protections intermédiaires.",
+        "Contrôler v5.0.0-V1.2.4 dans le code."
+      ],
+      "prior_checks": [],
+      "requests": 0,
+      "accepted": 0,
+      "fallback": ""
+    },
+    {
+      "case_id": "sast-bce34daee0a5e6c4",
+      "route": "review_evidence",
+      "feedback": "",
+      "observations": {
+        "flows": {
+          "complete": 0
+        },
+        "anchors": {
+          "common_cwe": true,
+          "same_line": true
+        }
+      },
+      "events": [
+        {
+          "agent": "Lanceur-Analyseurs",
+          "action": "flows",
+          "label": "Inventorier les trajets de données",
+          "origin": "Local",
+          "result": "Trajets avec origine et destination documentées — 0 sur 1."
+        },
+        {
+          "agent": "Déduplicateur",
+          "action": "anchors",
+          "label": "Comparer les emplacements et les catégories",
+          "origin": "Local",
+          "result": "Une seule alerte dans ce constat. Aucun doublon à retirer."
+        },
+        {
+          "agent": "Évaluateur-Sévérité",
+          "action": "review_evidence",
+          "label": "Compléter les preuves avant de conclure",
+          "origin": "Local",
+          "result": "Transmission directe. Sévérité HIGH · confiance MEDIUM. Revue humaine requise."
+        },
+        {
+          "agent": "Rédacteur-ASVS",
+          "action": "trace",
+          "label": "Suivre les données de leur origine à leur destination",
+          "origin": "Local",
+          "result": "Suivre la donnée depuis sa source jusqu’à l’opération concernée et relever les protections intermédiaires."
+        }
+      ],
+      "checks": [
+        "Suivre la donnée depuis sa source jusqu’à l’opération concernée et relever les protections intermédiaires.",
+        "Contrôler v5.0.0-V1.2.4 dans le code."
+      ],
+      "prior_checks": [],
+      "requests": 0,
+      "accepted": 0,
+      "fallback": ""
+    },
+    {
+      "case_id": "sast-b3b7bc2fb1dd90fe",
+      "route": "review_evidence",
+      "feedback": "",
+      "observations": {
+        "flows": {
+          "complete": 0
+        },
+        "anchors": {
+          "common_cwe": true,
+          "same_line": true
+        }
+      },
+      "events": [
+        {
+          "agent": "Lanceur-Analyseurs",
+          "action": "flows",
+          "label": "Inventorier les trajets de données",
+          "origin": "Local",
+          "result": "Trajets avec origine et destination documentées — 0 sur 1."
+        },
+        {
+          "agent": "Déduplicateur",
+          "action": "anchors",
+          "label": "Comparer les emplacements et les catégories",
+          "origin": "Local",
+          "result": "Une seule alerte dans ce constat. Aucun doublon à retirer."
+        },
+        {
+          "agent": "Évaluateur-Sévérité",
+          "action": "review_evidence",
+          "label": "Compléter les preuves avant de conclure",
+          "origin": "Local",
+          "result": "Transmission directe. Sévérité MEDIUM · confiance MEDIUM. Revue humaine requise."
+        },
+        {
+          "agent": "Rédacteur-ASVS",
+          "action": "trace",
+          "label": "Suivre les données de leur origine à leur destination",
+          "origin": "Local",
+          "result": "Suivre la donnée depuis sa source jusqu’à l’opération concernée et relever les protections intermédiaires."
+        }
+      ],
+      "checks": [
+        "Suivre la donnée depuis sa source jusqu’à l’opération concernée et relever les protections intermédiaires.",
+        "Contrôler v5.0.0-V1.2.5 dans le code."
+      ],
+      "prior_checks": [],
+      "requests": 0,
+      "accepted": 0,
+      "fallback": ""
+    }
+  ],
+  "audit": {
+    "audit_id": "1614f3d097bb435697bc1eeb5f698a45",
+    "timestamp": "2026-12-27T03:56:22.197273+00:00",
+    "mode": "scan",
+    "label": "SCAN LOCAL · SEMGREP / CODEQL",
+    "status": "completed",
+    "raw_findings_count": 3,
+    "normalized_findings_count": 3
+  },
+  "warnings": [],
+  "agent_execution": [
+    {
+      "agent": "Lanceur-Analyseurs",
+      "status": "success",
+      "item_count": 3,
+      "operation": "scan",
+      "analyzers": [
+        {
+          "tool": "Semgrep",
+          "operation": "scan",
+          "status": "success",
+          "version": "unknown",
+          "duration_seconds": 92.562,
+          "finding_count": 3,
+          "error": null
+        },
+        {
+          "tool": "CodeQL",
+          "operation": "scan",
+          "status": "success",
+          "version": "CodeQL command-line toolchain release 2.27.4.",
+          "duration_seconds": 102.124,
+          "finding_count": 0,
+          "error": null
+        }
+      ],
+      "description": "Les exécutions de scanners et les imports de rapports sont différenciés."
+    },
+    {
+      "agent": "Déduplicateur",
+      "status": "success",
+      "item_count": 3,
+      "input_findings": 3,
+      "unique_findings": 3,
+      "merged_finding_count": 0,
+      "uncertain_match_count": 0,
+      "groups": [
+        {
+          "dedup_id": "sast-b784ddc7a666b457",
+          "finding_count": 1,
+          "match_reasons": [],
+          "uncertain_matches": []
+        },
+        {
+          "dedup_id": "sast-bce34daee0a5e6c4",
+          "finding_count": 1,
+          "match_reasons": [],
+          "uncertain_matches": []
+        },
+        {
+          "dedup_id": "sast-b3b7bc2fb1dd90fe",
+          "finding_count": 1,
+          "match_reasons": [],
+          "uncertain_matches": []
+        }
+      ]
+    },
+    {
+      "agent": "Évaluateur-Sévérité",
+      "status": "success",
+      "item_count": 3,
+      "policy": "sévérité maximale conservée; confiance établie séparément à partir des preuves, CWE et désaccords",
+      "severity_disagreements": 0,
+      "cwe_disagreements": 0,
+      "manual_review_recommended": 3
+    },
+    {
+      "agent": "Rédacteur-ASVS",
+      "status": "success",
+      "item_count": 3,
+      "asvs_version": "5.0.0",
+      "mapped_findings": 3,
+      "unmapped_findings_require_manual_review": 0
+    }
+  ]
+}

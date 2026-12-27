@@ -1,33 +1,130 @@
-"""Composants partagés de navigation et de résultats."""
+"""Éléments partagés de présentation et gestion de la session d’audit."""
 from __future__ import annotations
 
+from datetime import datetime
 from html import escape
 from pathlib import Path
 from typing import Any
 
 from ..core import Finding, Verdict
-from .theme import apply_theme
 from .state import build_audit
 
-
 PIPELINE = ("Lanceur-Analyseurs", "Déduplicateur", "Évaluateur-Sévérité", "Rédacteur-ASVS")
+LEVELS = {
+    "CRITICAL": ("Critique", "#ff6788"), "HIGH": ("Élevée", "#ff9576"),
+    "MEDIUM": ("Moyenne", "#efc66a"), "LOW": ("Faible", "#70dec4"),
+    "INFO": ("Information", "#83baff"), "UNKNOWN": ("Inconnue", "#99a6ba"),
+}
+STATUS = {
+    "demonstration": "Démonstration", "completed": "Analyse terminée",
+    "completed_no_findings": "Aucun constat", "partial": "Analyse partielle", "failed": "Analyse en échec",
+}
+WEAKNESSES = {
+    "CWE-89": "Injection SQL", "CWE-78": "Injection de commandes", "CWE-79": "Injection de script (XSS)",
+    "CWE-22": "Traversée de répertoires", "CWE-611": "Entités XML externes", "CWE-918": "Requête côté serveur (SSRF)",
+    "CWE-502": "Désérialisation non sécurisée", "CWE-90": "Injection LDAP", "CWE-643": "Injection XPath",
+    "CWE-307": "Tentatives de connexion excessives", "CWE-521": "Politique de mots de passe faible",
+    "CWE-1336": "Injection de modèles",
+}
+ICONS = {
+    "terminal": "M4 5h16v14H4zM7.5 9l3 3-3 3m5 0h4",
+    "alert": "M12 3 2 20h20L12 3Zm0 6v4m0 3v.5",
+    "layers": "M2 7l10-5 10 5-10 5L2 7Zm0 5 10 5 10-5M2 17l10 5 10-5",
+    "merge": "M5 4v5q0 3 3 3h8q3 0 3 3v5m0-16v5q0 3-3 3M15 17l4 4 4-4",
+    "shield": "M12 2c4 3 7 3 9 4v5q0 7-9 11-9-4-9-11V6c2-1 5-1 9-4Zm0 6v5m0 3v.1",
+    "scan": "M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M2 12h20",
+    "sql": "M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0m0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
+    "code": "M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18",
+    "file": "M5 3h9l5 5v13H5zM14 3v6h5m-10 4h6m-6 4h6",
+    "chart": "M4 20V10m8 10V4m8 16v-7",
+    "home": "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z",
+    "play": "M20 12 6 4v16l14-8Z",
+    "arrow": "m9 6 6 6-6 6",
+    "check": "m4 12 5 5L20 6",
+    "activity": "M2 12h5l3-8 4 16 3-8h5",
+    "guide": "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v14",
+}
+
+
+def icon(name: str, size: int = 19) -> str:
+    # st.html assainit les SVG intégrés. Le masque CSS ne contient que des tracés internes.
+    return f'<i class="glyph glyph-{name}" aria-hidden="true" style="width:{size}px;height:{size}px"></i>'
+
+
+def html(st, fragment: str) -> None:
+    st.html(fragment)
+
+
+def finding_name(verdict: Verdict) -> str:
+    cwes = verdict.finding.cwes
+    return WEAKNESSES.get(cwes[0], verdict.finding.rule_id) if len(cwes) == 1 else verdict.finding.rule_id
+
+
+def ordered(verdicts: list[Verdict]) -> list[Verdict]:
+    ranking = {name: index for index, name in enumerate(LEVELS)}
+    return sorted(verdicts, key=lambda v: (ranking.get(v.severity, 6), -len(v.sources), v.finding.path, v.finding.line))
+
+
+def badge(level: str) -> str:
+    label, color = LEVELS.get(level, LEVELS["UNKNOWN"])
+    return f'<span class="severity" style="--tint:{color}"><i></i>{label}</span>'
 
 
 def masthead(st) -> None:
-    apply_theme(st)
-    st.markdown("<div class='masthead'><div class='brand'>CODE AUDIT<sup>®</sup></div><div class='brand-sub'>Sécurité applicative · SAST</div><div class='mast-right'><span class='live-dot'>●</span>Session locale</div></div>", unsafe_allow_html=True)
+    audit = get_audit(st)
+    title = st.session_state.get("prisme_title", "Vue d’ensemble")
+    label = STATUS.get((audit or {}).get("status"), "Aucun audit")
+    source = {"import": "Import", "scan": "Scan local"}.get((audit or {}).get("mode"))
+    context = f"{source} · {label}" if source else label
+    tone = "demo" if not source else ("issue" if (audit or {}).get("status") in ("failed", "partial") else "valid")
+    if title == "Benchmarks":
+        context, tone = "Mesures sur corpus", "demo"
+    elif title == "Nouvelle analyse":
+        context = f"Audit actuel · {context}"
+    html(st, f'<div class="topline"><div><span class="crumb">{icon("home", 16)} Espace de travail {icon("arrow", 15)}</span>'
+             f'<strong>{escape(title)}</strong></div><span class="status {tone}"><i></i>{context}</span></div>')
 
 
-def header(st, kicker: str, title: str, description: str, tag: str = "") -> None:
-    st.markdown(f"<div class='page-head'><div><div class='eyebrow'>{escape(kicker)}</div><h1 class='page-title'>{escape(title)}</h1><div class='page-desc'>{escape(description)}</div></div><div class='run-tag'>{escape(tag or run_label(st))}</div></div>", unsafe_allow_html=True)
+def header(st, title: str, description: str) -> None:
+    html(st, '<div class="page-heading">'
+             f'<h1>{escape(title)}</h1><p>{escape(description)}</p></div>')
 
 
-def run_label(st) -> str:
-    return st.session_state.get("sast_run_label", "ESPACE DE TRAVAIL")
+def section(st, title: str, description: str = "") -> None:
+    note = f"<p>{escape(description)}</p>" if description else ""
+    html(st, f'<div class="section"><h2>{escape(title)}</h2>{note}</div>')
+
+
+def totals(st, items: list[tuple[str, int, str]]) -> None:
+    cells = "".join(
+        f'<div class="stat"><div class="stat-icon">{icon(symbol, 21)}</div>'
+        f'<div><span>{escape(label)}</span><strong>{count:,}</strong></div></div>'.replace(",", " ")
+        for label, count, symbol in items
+    )
+    html(st, f'<div class="totals">{cells}</div>')
+
+
+def audit_time(audit: dict) -> str:
+    return datetime.fromisoformat(audit["timestamp"]).astimezone().strftime("%d/%m/%Y à %H:%M")
+
+
+def display_status(st, audit: dict) -> None:
+    status = audit["status"]
+    if status == "demonstration":
+        st.caption("Données de démonstration · Aucun analyseur n’a été exécuté.")
+    elif status == "partial":
+        st.warning("Analyse partielle. Les résultats disponibles sont conservés. Vérifiez l’analyseur en échec.")
+    elif status == "failed":
+        st.error("Analyse en échec. Aucun verdict de sécurité ne peut être établi.")
+    elif status == "completed_no_findings":
+        st.info("Aucun constat détecté. Des vulnérabilités peuvent subsister dans le code.")
 
 
 def clear_audit(st) -> None:
     """Isole une nouvelle exécution des résultats et avis de la précédente."""
+    st.session_state.pop("selected_finding", None)
+    for key in ("triage-severity", "triage-tool", "triage-cwe", "triage-search", "triage-page"):
+        st.session_state.pop(key, None)
     st.session_state.pop("sast_audit", None)
     st.session_state.pop("sast_scan_findings", None)
     st.session_state.pop("sast_scan_execution", None)
@@ -51,11 +148,11 @@ def store_result(st, result, *, mode: str, label: str, raw_reports: dict[str, An
 
 
 def set_run(st, label: str, findings: list[Finding], execution: dict[str, Any] | None = None,
-            *, mode: str = "demo", raw_reports: dict[str, Any] | None = None,
+            *, mode: str = "demo", raw_reports: dict[str, Any] | None = None, groq_agents: bool = False,
             warnings: list[str] | None = None) -> None:
     """Compatibilité UI : orchestre une liste normalisée et enregistre son audit complet."""
     from ..orchestrator import SASTOrchestrator
-    result = SASTOrchestrator().run(findings, execution=execution)
+    result = SASTOrchestrator(groq_agents=groq_agents).run(findings, execution=execution)
     audit = build_audit(findings, mode=mode, label=label, execution=execution,
                         raw_reports=raw_reports, warnings=warnings, orchestration=result)
     clear_audit(st)
@@ -74,76 +171,69 @@ def get_verdicts(st) -> list[Verdict]:
     return list(audit["verdicts"]) if audit else []
 
 
+def scanner_details(st, audit: dict) -> None:
+    labels = {"success": "Terminé", "failed": "Échec", "imported": "Importé"}
+    for warning in audit["warnings"]:
+        st.error(warning)
+    if audit["mode"] == "demo":
+        st.caption("Les alertes de l’exemple sont simulées. Le regroupement et l’arbitrage utilisent les règles du projet.")
+        return
+    for name, item in audit["execution"].items():
+        duration = item.get("duration_seconds")
+        details = [item.get("source"), item.get("version"), f"{duration:.2f} s" if isinstance(duration, (int, float)) else None]
+        count = item.get("finding_count")
+        if isinstance(count, int):
+            details.append(f"{count} alerte" + ("s" if count != 1 else ""))
+        status = item.get("status", "")
+        info = " · ".join(str(value) for value in details if value)
+        html(st, f'<div class="scanner"><strong>{escape(name)}</strong><span>{escape(info)}</span>'
+                 f'<b class="{"warn" if status == "failed" else ""}">{escape(labels.get(status, status))}</b></div>')
+        if item.get("error"):
+            st.error(item["error"])
+
+
 def render_agent_execution(st) -> None:
-    """Montre les compteurs réellement produits par les quatre agents."""
     audit = get_audit(st)
     if not audit:
         return
     stages = {stage["agent"]: stage for stage in audit["stages"]}
-    st.markdown("<div class='section-title'>Exécution des agents</div><div class='section-copy'>Étapes terminées observées dans le résultat de l’orchestrateur; aucun temps intermédiaire n’est simulé.</div>", unsafe_allow_html=True)
-    launcher = stages.get("Lanceur-Analyseurs", {})
-    if audit["warnings"]:
-        for warning in audit["warnings"]:
-            st.error(f"État d’exécution : {warning}")
-    launcher_cols = st.columns(2, gap="medium")
-    analyzers = launcher.get("analyzers", [])
-    for index, name in enumerate(("Semgrep", "CodeQL")):
-        item = next((value for value in analyzers if value.get("tool") == name), None)
-        if item:
-            status = item.get("status", "inconnu")
-            detail = f"{status} · version {item.get('version') or 'Non disponible'} · {item.get('duration_seconds') if item.get('duration_seconds') is not None else 'Non disponible'} s · {item.get('finding_count', 'Non disponible')} signalement(s) bruts"
-            if item.get("error"):
-                detail += f"\n\nErreur : {item['error']}"
-        elif audit["mode"] == "demo":
-            detail = "Non exécuté · données de démonstration · les constats ne proviennent pas d’un scan réel."
-        else:
-            detail = "Non fourni pour cet audit."
-        with launcher_cols[index]:
-            st.markdown(f"<div class='surface-card'><div class='eyebrow'>Agent 01 · {escape(name)}</div><div class='surface-card-title'>{escape(detail).replace(chr(10), '<br>')}</div><div class='detail-value'>Mode : {escape(audit['label'])}</div></div>", unsafe_allow_html=True)
-    duplicate = stages.get("Déduplicateur", {})
-    arbitration = stages.get("Évaluateur-Sévérité", {})
-    asvs = stages.get("Rédacteur-ASVS", {})
-    cards = st.columns(3, gap="medium")
-    with cards[0]:
-        st.markdown(f"<div class='surface-card'><div class='eyebrow'>Agent 02 · Déduplication</div><div class='detail-value'>Entrées : {duplicate.get('input_findings', 0)} · Uniques : {duplicate.get('unique_findings', 0)}<br>Fusionnés : {duplicate.get('merged_finding_count', 0)} · Candidats incertains : {duplicate.get('uncertain_match_count', 0)}</div></div>", unsafe_allow_html=True)
-    with cards[1]:
-        verdicts = audit["verdicts"]
-        confidence = {level: sum(v.confidence == level for v in verdicts) for level in ("HIGH", "MEDIUM", "LOW", "UNKNOWN")}
-        severity = {level: sum(v.severity == level for v in verdicts) for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNKNOWN")}
-        st.markdown(f"<div class='surface-card'><div class='eyebrow'>Agent 03 · Arbitrage</div><div class='detail-value'>Évalués : {arbitration.get('item_count', 0)} · Désaccords sévérité : {arbitration.get('severity_disagreements', 0)} · CWE : {arbitration.get('cwe_disagreements', 0)}<br>Revue manuelle : {arbitration.get('manual_review_recommended', 0)}<br>Confiance : {confidence}</div></div>", unsafe_allow_html=True)
-        st.caption(f"Répartition des sévérités : {severity}")
-    with cards[2]:
-        mappings = [mapping for verdict in audit["verdicts"] for mapping in verdict.asvs_mappings]
-        direct = sum(mapping.get("mapping_type") == "direct_candidate" for mapping in mappings)
-        contextual = sum(mapping.get("mapping_type") == "contextual_candidate" for mapping in mappings)
-        st.markdown(f"<div class='surface-card'><div class='eyebrow'>Agent 04 · Rédaction ASVS</div><div class='detail-value'>Avec piste : {asvs.get('mapped_findings', 0)} · Sans piste : {asvs.get('unmapped_findings_require_manual_review', 0)}<br>Candidates directes : {direct} · Contextuelles : {contextual}<br>Rapport généré : oui · ASVS {asvs.get('asvs_version', '5.0.0')}</div></div>", unsafe_allow_html=True)
-    with st.expander("Détails des décisions de fusion"):
-        groups = duplicate.get("groups", [])
-        if not groups:
-            st.caption("Aucun groupe de constats n’a été produit.")
-        for group in groups:
-            st.write(f"{group.get('dedup_id')} · {group.get('finding_count')} constat(s)")
-            st.write("Raisons de fusion : " + ("; ".join(group.get("match_reasons", [])) or "Aucune fusion certaine"))
+    duplicate, arbitration, asvs = (stages[name] for name in PIPELINE[1:])
+    mappings = [m for verdict in audit["verdicts"] for m in verdict.asvs_mappings]
+    direct = sum(m.get("mapping_type") == "direct_candidate" for m in mappings)
+    context = sum(m.get("mapping_type") == "contextual_candidate" for m in mappings)
+    scanner_details(st, audit)
+    rows = (
+        ("Regroupement", f"{duplicate['input_findings']} alertes reçues · {duplicate['unique_findings']} constats uniques · "
+         f"{duplicate['merged_finding_count']} doublons · {duplicate['uncertain_match_count']} rapprochements incertains"),
+        ("Arbitrage", f"{arbitration['severity_disagreements']} désaccords de sévérité · "
+         f"{arbitration['cwe_disagreements']} désaccords de CWE · {arbitration['manual_review_recommended']} revues conseillées"),
+        ("Pistes ASVS", f"{asvs['mapped_findings']} constats associés · {asvs['unmapped_findings_require_manual_review']} sans piste · "
+         f"{direct} références directes · {context} contextuelles"),
+    )
+    fact_list(st, rows)
+    groups = duplicate.get("groups", [])
+    if groups:
+        with st.expander("Décisions de regroupement"):
+            by_id = {v.dedup_id: v for v in audit["verdicts"]}
+            group = st.selectbox("Groupe à examiner", groups, format_func=lambda g: (
+                f"{finding_name(by_id[g['dedup_id']])} · {g['dedup_id']}"))
+            st.write(f"Alertes dans le groupe — {group['finding_count']}")
+            st.write(" · ".join(group.get("match_reasons", [])) or "Aucun regroupement certain.")
             for reason in group.get("uncertain_matches", []):
-                st.caption(f"Rapprochement incertain conservé séparément : {reason}")
+                st.caption(f"Rapprochement incertain conservé séparément — {reason}")
 
 
-
-def pipeline(st) -> None:
-    nodes = "<span class='pipeline-label'>Chaîne d’arbitrage</span>"
-    for index, label in enumerate(PIPELINE, 1):
-        nodes += f"<span class='pipeline-node'><i>{index:02}</i>{escape(label)}</span>"
-        if index < len(PIPELINE):
-            nodes += "<span class='pipeline-link'></span>"
-    st.markdown(f"<div class='pipeline'>{nodes}</div>", unsafe_allow_html=True)
+def fact_list(st, rows) -> None:
+    items = "".join(f"<dt>{escape(str(label))}</dt><dd>{escape(str(value))}</dd>" for label, value in rows)
+    html(st, f'<dl class="facts">{items}</dl>')
 
 
-def empty_state(st, title: str, copy: str, page: str = "Atelier d’analyse") -> None:
-    st.markdown(f"<div class='empty-state'><div class='empty-state-mark'>◌</div><div class='empty-state-title'>{escape(title)}</div><div class='empty-state-copy'>{escape(copy)}</div></div>", unsafe_allow_html=True)
-    st.page_link(str(Path(__file__).with_name("pages") / "analysis.py"), label=f"Ouvrir {page}  →", icon=":material/arrow_forward:")
+def empty_state(st, title: str, copy: str) -> None:
+    section(st, title, copy)
+    if st.button("Nouvelle analyse", icon=":material/add:", type="primary"):
+        switch_to(st, "analysis.py")
 
 
 def switch_to(st, page: str) -> None:
     """Navigue vers une page déjà enregistrée dans st.navigation."""
     st.switch_page(str(Path(__file__).with_name("pages") / page))
-

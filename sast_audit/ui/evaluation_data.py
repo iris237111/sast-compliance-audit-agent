@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..evaluation import evaluate
+from ..evaluation import evaluate, precision_is_defined
 
 ROOT = Path(__file__).resolve().parents[2]
 DATASETS = {
     "OWASP Benchmark": {
         "comparison": ROOT / "build" / "benchmark-comparison-final.json",
+        "published": ROOT / "examples" / "published-results" / "owasp-python.json",
         "language": "Python",
         "description": "Jeu de cas OWASP Benchmark Python accompagné de sa vérité terrain CSV.",
         "configuration": "Semgrep p/security-audit; CodeQL CLI et requêtes Python intégrées; fusion des deux rapports.",
@@ -20,6 +21,7 @@ DATASETS = {
     },
     "Juliet Test Suite": {
         "comparison": ROOT / "build" / "juliet-comparison-corrected.json",
+        "published": ROOT / "examples" / "published-results" / "juliet-java.json",
         "language": "Java",
         "description": "Suite Juliet Java; les résultats documentés portent sur le sous-ensemble étiqueté explicitement.",
         "configuration": "Semgrep p/security-audit; CodeQL CLI avec les requêtes Java intégrées; rapports individuels puis fusion.",
@@ -61,6 +63,8 @@ def load_dataset_comparison(name: str) -> tuple[dict[str, Any] | None, str]:
     """Charge les métriques existantes sans en fabriquer si le fichier manque."""
     definition = DATASETS[name]
     path = definition["comparison"]
+    if not path.is_file():
+        path = definition["published"]
     if not path.is_file():
         try:
             display_path = str(path.relative_to(ROOT))
@@ -106,7 +110,8 @@ def interpretation(configurations: dict[str, Any]) -> list[str]:
         if not isinstance(baseline, dict):
             continue
         deltas = {key: fusion.get(key) - baseline.get(key) for key in ("precision", "recall", "f1")
-                  if isinstance(fusion.get(key), (int, float)) and isinstance(baseline.get(key), (int, float))}
+                  if isinstance(fusion.get(key), (int, float)) and isinstance(baseline.get(key), (int, float))
+                  and (key != "precision" or (precision_is_defined(fusion) and precision_is_defined(baseline)))}
         fp_delta = fusion.get("FP") - baseline.get("FP") if isinstance(fusion.get("FP"), (int, float)) and isinstance(baseline.get("FP"), (int, float)) else None
         labels = {"precision": "précision", "recall": "rappel", "f1": "F1-score"}
         changes = [f"{labels[key]} {value:+.1%}" for key, value in deltas.items()]

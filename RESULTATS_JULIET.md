@@ -1,5 +1,7 @@
 # Résultat réel — Juliet Java 1.3 (sous-ensemble étiqueté)
 
+Le [résumé JSON publié](examples/published-results/juliet-java.json) reprend les mesures historiques de ce document. Les rapports détaillés restent dans `build/` en local.
+
 ## Corpus et périmètre
 
 La suite source est **Juliet Java 1.3**, test suite NIST/SARD #111. NIST annonce 28 881 cas dans la suite complète; l'archive est de 73,2 MB et son SHA-256 publié est `d985f4177c2bcd7b03455a05c1c8f2e755f55c9eb250accd052f05f877347e60`. Le corpus est dans le domaine public / CC0 selon la page NIST : https://samate.nist.gov/SARD/test-suites/111.
@@ -28,7 +30,7 @@ python -m sast_audit.cli evaluate --report build/juliet-fusion/report.json --dat
 | Configuration | Cas évalués | TP | FP | TN | FN | Précision | Rappel | F1 | Taux FP |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Semgrep | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
-| CodeQL | 766 | 0 | 0 | 16 | 750 | 0 % | 0 % | 0 % | 0 % |
+| CodeQL | 766 | 0 | 0 | 16 | 750 | N/A | 0 % | 0 % | 0 % |
 | Fusion | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
 
 Les vrais positifs Semgrep de ce sous-ensemble sont concentrés sur CWE-89 (60 cas) et CWE-90 (12 cas). CodeQL a signalé certaines faiblesses présentes dans les mêmes fichiers, mais avec un CWE différent de la faiblesse attendue du cas; le score strict CWE ne les compte donc pas comme détection de ce cas.
@@ -40,12 +42,14 @@ L'évaluateur a été étendu au mode par défaut `full`, qui sait aussi invento
 | Configuration | Unités | TP | FP | TN | FN | Précision | Rappel | F1 | Taux FP |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Semgrep | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
-| CodeQL | 766 | 0 | 0 | 16 | 750 | 0 % | 0 % | 0 % | 0 % |
+| CodeQL | 766 | 0 | 0 | 16 | 750 | N/A | 0 % | 0 % | 0 % |
 | Fusion | 766 | 82 | 0 | 16 | 668 | 100 % | 10,93 % | 19,71 % | 0 % |
 
 Les sorties de cette exécution du mode `full` sont dans `build/juliet-semgrep/evaluation-full-mode.json`, `build/juliet-codeql/evaluation-full-mode.json` et `build/juliet-fusion/evaluation-full-mode.json`. Le corpus complet contient 46 793 fichiers Java dans l'installation locale; son analyse complète par les deux outils n'a pas été effectuée ici.
 
 ## Interprétation
+
+La précision de CodeQL est **indéfinie (N/A)** selon ce protocole : TP / (TP + FP) = 0 / 0. L'évaluateur numérique renvoie 0 dans ce cas par convention. Les 17 alertes brutes ne correspondent pas au CWE attendu et ne sont pas comptées comme détections du scénario. Cela ne signifie pas que ces 17 alertes ont été validées comme fausses.
 
 Le score de 100 % de précision reflète seulement 16 fichiers `_good` explicites et ne doit pas être généralisé aux autres fichiers Juliet. Le faible rappel indique que les règles sélectionnées ne détectent qu'une petite fraction des variantes positives de ce sous-ensemble. Le score CodeQL nul signifie qu'aucune alerte CodeQL de ce sous-ensemble n'a correspondu au CWE attendu sous la configuration utilisée; ce n'est pas une preuve que CodeQL ne détecte aucune vulnérabilité Java.
 

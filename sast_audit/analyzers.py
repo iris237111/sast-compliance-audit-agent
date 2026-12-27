@@ -251,6 +251,11 @@ class AnalyzerLauncherAgent:
     def _analyze_database(self, executable: str, version: str, database: Path, output: Path,
                           queries: str | None, source_root: str | Path | None) -> AnalyzerExecution:
         command = [executable, "database", "analyze", str(database.resolve()), "--format=sarif-latest", f"--output={output.resolve()}"]
+        # Keep the bundled classroom example usable alongside Semgrep on low-memory laptops.
+        # Other repositories retain CodeQL's own resource settings.
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        if source_root is not None and Path(source_root).resolve() == examples:
+            command.extend(["--ram=2048", "--threads=1"])
         if queries:
             command.append(queries)
         result = _run_process("CodeQL", command, timeout=self.timeout, version=version)

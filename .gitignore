@@ -13,3 +13,4 @@ data/codeql/
 .env.*
 !.env.example
 .streamlit/secrets.toml
+.taste-skill/

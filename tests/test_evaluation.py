@@ -6,7 +6,7 @@ import json
 import pytest
 
 from sast_audit.evaluation import (
-    _metric_counts, comparison_markdown, evaluate, evaluate_benchmark, evaluate_juliet, evaluate_comparison,
+    _metric_counts, comparison_markdown, evaluate, evaluate_benchmark, evaluate_juliet, evaluate_comparison, format_precision,
 )
 
 
@@ -24,6 +24,28 @@ def test_empty_dataset_metrics_are_zero_not_division_error():
     assert result["cases"] == 0
     assert result["precision"] == result["recall"] == result["f1"] == 0
     assert result["false_positive_rate"] == 0
+
+
+def test_undefined_precision_is_displayed_as_na():
+    result = _metric_counts([(True, False, "CWE-89"), (False, False, "CWE-89")])
+    assert result["precision"] == 0
+    assert result["precision_defined"] is False
+    assert format_precision(result) == "N/A"
+    assert format_precision({"TP": 0, "FP": 2, "precision": 0}) == "0.00%"
+
+
+def test_published_summaries_have_consistent_counts():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "examples" / "published-results"
+    for filename, cases in (("owasp-python.json", 1230), ("juliet-java.json", 766)):
+        summary = json.loads((root / filename).read_text(encoding="utf-8"))
+        assert summary["provenance"]["classification"] == "HISTORICAL_DOCUMENTED_SUMMARY"
+        for metrics in summary["configurations"].values():
+            assert sum(metrics[key] for key in ("TP", "FP", "TN", "FN")) == cases
+            assert metrics["cases"] == cases
+    juliet = json.loads((root / "juliet-java.json").read_text(encoding="utf-8"))
+    assert format_precision(juliet["configurations"]["CodeQL"]) == "N/A"
 
 
 def test_benchmark_duplicate_alerts_count_once_per_case(tmp_path):

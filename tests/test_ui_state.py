@@ -130,6 +130,7 @@ def test_mini_evaluation_preserves_simulated_and_real_provenance():
 def test_missing_evaluation_files_and_invalid_imports_are_clear(tmp_path, monkeypatch):
     missing = tmp_path / "not-present.json"
     monkeypatch.setitem(DATASETS["OWASP Benchmark"], "comparison", missing)
+    monkeypatch.setitem(DATASETS["OWASP Benchmark"], "published", missing)
     comparison, source = load_dataset_comparison("OWASP Benchmark")
     assert comparison is None
     assert source.endswith("not-present.json")
@@ -139,3 +140,11 @@ def test_missing_evaluation_files_and_invalid_imports_are_clear(tmp_path, monkey
         normalize_comparison({"configurations": {"Semgrep": None}})
     with pytest.raises(ValueError, match="incompatible"):
         normalize_comparison({"title": "no metrics"})
+
+
+def test_evaluation_uses_published_summary_without_local_build(tmp_path, monkeypatch):
+    monkeypatch.setitem(DATASETS["OWASP Benchmark"], "comparison", tmp_path / "missing.json")
+    comparison, source = load_dataset_comparison("OWASP Benchmark")
+    assert comparison["provenance"]["classification"] == "HISTORICAL_DOCUMENTED_SUMMARY"
+    assert comparison["configurations"]["Fusion"]["TP"] == 147
+    assert source.endswith("owasp-python.json")

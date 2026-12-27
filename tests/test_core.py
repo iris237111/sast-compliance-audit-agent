@@ -218,3 +218,11 @@ def test_report_escapes_untrusted_html():
     markdown = report_markdown(arbitrate([finding(message="<script>alert(1)</script>")]))
     assert "&lt;script&gt;" in markdown
     assert "<script>" not in markdown
+
+
+def test_markdown_file_and_evidence_keep_copyable_paths_without_breaking_markup():
+    markdown = report_markdown(arbitrate([finding(path="src/my_file.py")]))
+    assert markdown.count("`src/my_file.py:10`") == 2
+    unsafe = report_markdown(arbitrate([finding(path="foo`\n<script>bar.py")]))
+    assert "<script>" not in unsafe and "&lt;script&gt;" in unsafe
+    assert "\n&lt;script&gt;" not in unsafe

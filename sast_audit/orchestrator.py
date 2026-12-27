@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 from .asvs import mapping_records, remediation_for
+from .collaboration import GroqPolicy, review_case, review_markdown
 from .core import (
-    Finding, FindingGroup, Verdict, deduplicate_findings, evaluate_severity,
+    Finding, FindingGroup, Verdict, SEVERITY_RANK, deduplicate_findings, evaluate_severity,
     report_json, report_markdown,
 )
 
@@ -79,7 +80,9 @@ class SASTOrchestrator:
     """Runs normalization outputs through deduplication, severity, ASVS and reporting."""
     name = "Orchestrateur-SAST"
 
-    def __init__(self, *, line_radius: int = 2, message_threshold: float = 0.78) -> None:
+    def __init__(self, *, line_radius: int = 2, message_threshold: float = 0.78,
+                 groq_agents: bool = False) -> None:
+        self.groq_agents = groq_agents
         self.deduplicator = DeduplicatorAgent(line_radius=line_radius, message_threshold=message_threshold)
         self.severity_evaluator = SeverityEvaluatorAgent()
         self.asvs_writer = ASVSReportAgent()
@@ -134,10 +137,28 @@ class SASTOrchestrator:
                 "unmapped_findings_require_manual_review": sum(not v.asvs_mappings for v in verdicts)}),
         ]
         stage_records = [stage.to_dict() for stage in stages]
+        # Each case gets a local plan. With permission the team can revisit one
+        # priority case using its local observations as working memory.
+        reviews = [review_case(v, execution or {}) for v in verdicts]
+        assisted = None
+        if self.groq_agents and verdicts:
+            index = max(range(len(verdicts)), key=lambda i: (
+                verdicts[i].unresolved_disagreement, bool(verdicts[i].potential_duplicates),
+                SEVERITY_RANK.get(verdicts[i].severity, -1), verdicts[i].confidence == "LOW"))
+            assisted = review_case(verdicts[index], execution or {}, policy=GroqPolicy(), previous=reviews[index])
         report = report_json(verdicts, execution=execution, orchestration=stage_records,
                              deduplication=deduplication)
         markdown = report_markdown(verdicts, execution=execution, orchestration=stage_records,
                                    deduplication=deduplication)
+        # Keep the four stable stage records for existing consumers. A variable-length
+        # exchange belongs to the case, not to the list of scanner invocations.
+        report["collaboration"] = reviews
+        if reviews:
+            markdown += "\n\n## Revue locale des agents par constat\n\n"
+            markdown += "\n".join(review_markdown(r) for r in reviews)
+        if assisted:
+            report["assisted_review"] = assisted
+            markdown += "\n\n## Revue collective sur demande\n\n" + review_markdown(assisted)
         LOGGER.info("Orchestration SAST terminée: %d verdicts", len(verdicts))
         return OrchestrationResult(groups, verdicts, report, markdown, stages)
 
@@ -164,6 +185,7 @@ class SASTOrchestrator:
 
 
 def orchestrate(findings: Iterable[Finding], *, execution: dict[str, Any] | None = None,
-                line_radius: int = 2, message_threshold: float = 0.78) -> OrchestrationResult:
-    return SASTOrchestrator(line_radius=line_radius, message_threshold=message_threshold).run(
+                line_radius: int = 2, message_threshold: float = 0.78,
+                groq_agents: bool = False) -> OrchestrationResult:
+    return SASTOrchestrator(line_radius=line_radius, message_threshold=message_threshold, groq_agents=groq_agents).run(
         findings, execution=execution)

@@ -1,4 +1,4 @@
-"""Configuration de la navigation multipage Streamlit."""
+"""Navigation de Prisme et contexte partagé des six pages."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,19 +6,64 @@ from pathlib import Path
 import streamlit as st
 
 from ..ai_agent import load_project_env
+from ..cli import _demo
+from .components import get_audit, html, set_run, switch_to
 from .theme import apply_theme
+
+
+def _guide() -> None:
+    with st.popover("Guide de démo", icon=":material/play_circle:", width="stretch"):
+        st.markdown("**Présenter un arbitrage en trois étapes**")
+        st.write("1. Chargez l’exemple. Les trois alertes sont simulées. Deux concernent le même problème.")
+        st.write("2. Ouvrez **Injection SQL**. Semgrep indique une sévérité moyenne et CodeQL une sévérité élevée.")
+        st.write("3. Montrez pourquoi l’agent retient le niveau le plus élevé. Ouvrez **Pistes de conformité ASVS** pour expliquer ce qui reste à vérifier dans le code.")
+        st.write("Dans **Les quatre agents**, comparez le réexamen du SQL avec la transmission directe de la commande système. Le journal local fonctionne hors ligne.")
+        if (get_audit(st) or {}).get("mode") in {"scan", "import"}:
+            st.warning("Charger l’exemple remplacera votre audit actuel. Téléchargez d’abord son rapport si vous souhaitez le conserver.")
+        if st.button("Charger l’exemple", key="guided-demo", icon=":material/play_arrow:", type="primary"):
+            set_run(st, "DÉMO · EXEMPLE", _demo())
+            switch_to(st, "findings.py")
+
+
+def _sidebar(pages, current) -> None:
+    with st.sidebar:
+        html(st, '<div class="wordmark"><i></i>Prisme<span>SAST</span></div>')
+        for section, names in (("Espace de travail", ("home", "analysis", "findings", "reports")),
+                               ("Comprendre", ("method", "evaluation"))):
+            html(st, f'<div class="nav-section">{section}</div>')
+            for name in names:
+                page = pages[name]
+                active = page.url_path == current.url_path
+                with st.container(key="nav-active" if active else f"nav-{name}", gap=None):
+                    st.page_link(page, width="stretch")
+        with st.container(key="nav-foot", gap="small"):
+            _guide()
+            html(st, '<div class="local"><i></i><div>Session locale<small>OWASP ASVS 5.0.0</small></div></div>')
 
 
 def run() -> None:
     load_project_env()
-    st.set_page_config(page_title="Code Audit · SAST", page_icon=":material/security:", layout="wide", initial_sidebar_state="collapsed")
+    st.set_page_config(page_title="Prisme · Audit SAST", page_icon=":material/shield:",
+                       layout="wide", initial_sidebar_state="auto")
     apply_theme(st)
-    pages = Path(__file__).with_name("pages")
-    accueil = st.Page(str(pages / "home.py"), title="Vue d’ensemble", icon=":material/home:", default=True)
-    atelier = st.Page(str(pages / "analysis.py"), title="Nouvelle analyse", icon=":material/terminal:")
-    constats = st.Page(str(pages / "findings.py"), title="Vulnérabilités", icon=":material/rule:")
-    methode = st.Page(str(pages / "method.py"), title="Agents", icon=":material/hub:")
-    rapports = st.Page(str(pages / "reports.py"), title="Rapports", icon=":material/description:")
-    evaluation = st.Page(str(pages / "evaluation.py"), title="Benchmarks", icon=":material/monitoring:")
-    page = st.navigation([accueil, atelier, constats, evaluation, methode, rapports], position="top", expanded=False)
+    folder = Path(__file__).with_name("pages")
+    pages = {
+        name: st.Page(str(folder / f"{name}.py"), title=title, icon=f":material/{icon}:", default=name == "home")
+        for name, title, icon in (
+            ("home", "Vue d’ensemble", "space_dashboard"),
+            ("analysis", "Nouvelle analyse", "add_circle"),
+            ("findings", "Constats", "policy"),
+            ("reports", "Rapports", "description"),
+            ("method", "Les quatre agents", "account_tree"),
+            ("evaluation", "Benchmarks", "bar_chart"),
+        )
+    }
+    page = st.navigation(list(pages.values()), position="hidden")
+    # Une seule initialisation. Ne jamais remplacer un résultat réel, même vide ou en échec.
+    if "prisme_initialized" not in st.session_state:
+        if get_audit(st) is None:
+            set_run(st, "DÉMO · EXEMPLE", _demo())
+        st.session_state["prisme_initialized"] = True
+    _sidebar(pages, page)
+    st.session_state["prisme_title"] = page.title
     page.run()

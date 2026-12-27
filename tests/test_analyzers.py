@@ -151,6 +151,26 @@ def test_normalized_import_rejects_malformed_findings_without_silent_drop():
     assert "tool, rule_id et path" in result.error
 
 
+def test_codeql_reduces_memory_only_for_the_bundled_examples(monkeypatch, tmp_path):
+    agent = AnalyzerLauncherAgent()
+    monkeypatch.setattr("sast_audit.analyzers._resolve_executable", lambda name: "codeql.exe")
+    monkeypatch.setattr(agent, "_version", lambda *args: "test")
+    commands = []
+
+    def analyze(tool, command, **kwargs):
+        commands.append(command)
+        (tmp_path / "results.sarif").write_text('{"runs":[{"results":[]}]}', encoding="utf-8")
+        return AnalyzerExecution(tool, "success")
+
+    monkeypatch.setattr("sast_audit.analyzers._run_process", analyze)
+    bundled = Path(__file__).resolve().parents[1] / "examples"
+    for source in (bundled, tmp_path / "examples", None):
+        run = agent.run_codeql_database(tmp_path, source_root=source, sarif_out=tmp_path / "results.sarif")
+        assert run.status == "success"
+    assert "--ram=2048" in commands[0] and "--threads=1" in commands[0]
+    assert not any(arg.startswith(("--ram=", "--threads=")) for cmd in commands[1:] for arg in cmd)
+
+
 def test_repeated_codeql_database_scan_is_safe_and_rebuild_is_explicit(monkeypatch, tmp_path):
     source = tmp_path / "source"
     source.mkdir()

@@ -1,5 +1,7 @@
 # Résultat réel — OWASP Benchmark Python
 
+Le [résumé JSON publié](examples/published-results/owasp-python.json) reprend les mesures historiques de ce document. Les rapports détaillés restent dans `build/` en local.
+
 ## Exécution
 
 - Corpus : OWASP-Benchmark/BenchmarkPython, commit `f1291485808b66e20ddb6b01b10dc71b3df8c8ba`.

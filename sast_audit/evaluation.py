@@ -263,6 +263,7 @@ def _metric_counts(rows: list[tuple[bool, bool, str]]) -> dict[str, Any]:
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     false_positive_rate = fp / (fp + tn) if fp + tn else 0.0
     return {"TP": tp, "FP": fp, "TN": tn, "FN": fn, "precision": round(precision, 4),
+            "precision_defined": bool(tp + fp),
             "recall": round(recall, 4), "detection_rate": round(recall, 4),
             "false_positive_rate": round(false_positive_rate, 4), "f1": round(f1, 4), "cases": len(rows)}
 
@@ -328,6 +329,20 @@ def evaluate_comparison(semgrep_report: dict[str, Any], codeql_report: dict[str,
     }
 
 
+def precision_is_defined(metrics: dict[str, Any]) -> bool:
+    tp, fp = metrics.get("TP"), metrics.get("FP")
+    if isinstance(tp, (int, float)) and isinstance(fp, (int, float)):
+        return tp + fp > 0
+    return isinstance(metrics.get("precision"), (int, float))
+
+
+def format_precision(metrics: dict[str, Any]) -> str:
+    """La valeur numérique reste compatible avec les anciens rapports."""
+    if not precision_is_defined(metrics):
+        return "N/A"
+    return f"{metrics['precision']:.2%}"
+
+
 def comparison_markdown(result: dict[str, Any]) -> str:
     """Render the three-run evaluation as a reviewable Markdown report."""
     configurations = result["configurations"]
@@ -343,7 +358,7 @@ def comparison_markdown(result: dict[str, Any]) -> str:
         metrics = configurations[name]
         lines.append(
             f"| {name} | {metrics['cases']} | {metrics['TP']} | {metrics['FP']} | {metrics['TN']} | {metrics['FN']} | "
-            f"{metrics['precision']:.2%} | {metrics['recall']:.2%} | {metrics['f1']:.2%} | {metrics['false_positive_rate']:.2%} |"
+            f"{format_precision(metrics)} | {metrics['recall']:.2%} | {metrics['f1']:.2%} | {metrics['false_positive_rate']:.2%} |"
         )
     delta = result["comparison"]
     lines += [
@@ -360,7 +375,7 @@ def comparison_markdown(result: dict[str, Any]) -> str:
             metrics = tools[name]
             lines.append(
                 f"| {cwe} | {name} | {metrics['cases']} | {metrics['TP']} | {metrics['FP']} | {metrics['TN']} | {metrics['FN']} | "
-                f"{metrics['precision']:.2%} | {metrics['recall']:.2%} | {metrics['f1']:.2%} |"
+                f"{format_precision(metrics)} | {metrics['recall']:.2%} | {metrics['f1']:.2%} |"
             )
     scope = result.get("evaluation_scope", {})
     lines += ["", "## Périmètre", ""]

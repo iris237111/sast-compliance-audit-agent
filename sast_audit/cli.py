@@ -10,7 +10,7 @@ from typing import Any
 
 from .analyzers import AnalyzerExecution, AnalyzerLauncherAgent
 from .core import Finding, parse_sarif, parse_semgrep
-from .evaluation import comparison_markdown, evaluate, evaluate_comparison
+from .evaluation import comparison_markdown, evaluate, evaluate_comparison, format_precision
 from .orchestrator import orchestrate
 
 
@@ -24,9 +24,17 @@ def _demo() -> list[Finding]:
 
 
 def _write_reports(findings: list[Finding], output: Path,
-                   executions: dict[str, AnalyzerExecution] | None = None) -> bool:
+                   executions: dict[str, AnalyzerExecution] | None = None, *, groq_agents: bool = False) -> bool:
     execution_data = {name: item.to_dict() for name, item in (executions or {}).items()}
-    result = orchestrate(findings, execution=execution_data or None)
+    result = orchestrate(findings, execution=execution_data or None, groq_agents=groq_agents)
+    if groq_agents:
+        review = result.report.get("assisted_review")
+        if review:
+            print(f"Revue {review['case_id']} · {review['accepted']} décision(s) Groq sur {review['requests']} tentative(s).")
+            if review["fallback"]:
+                print(f"{review['fallback']} Poursuite locale.", file=sys.stderr)
+        else:
+            print("Aucun constat à soumettre à Groq.")
     output.mkdir(parents=True, exist_ok=True)
     (output / "report.md").write_text(result.markdown, encoding="utf-8")
     (output / "report.json").write_text(json.dumps(result.report, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -93,6 +101,9 @@ def _build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--source-root", type=Path, help="Racine pour normaliser les chemins importés")
     analyze.add_argument("--timeout", type=int, default=900, help="Délai maximal par commande, en secondes")
     analyze.add_argument("--out", type=Path, default=Path("build/audit"))
+    for command in (demo, analyze):
+        command.add_argument("--groq-agents", action="store_true",
+                             help="Autoriser les agents à envoyer les indicateurs d’un constat prioritaire à Groq (5 requêtes maximum).")
 
     score = sub.add_parser("evaluate", help="Évaluer un rapport sur la vérité terrain")
     score.add_argument("--report", type=Path, required=True)
@@ -119,7 +130,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.command == "demo":
-            _write_reports(_demo(), args.out)
+            _write_reports(_demo(), args.out, groq_agents=args.groq_agents)
             return
         if args.command == "evaluate":
             result = evaluate(args.report, args.dataset, args.expected_csv, args.juliet_root, args.juliet_mode)
@@ -140,7 +151,7 @@ def main() -> None:
             print("Configuration | Cas | TP | FP | TN | FN | Précision | Rappel | F1")
             for name in ("Semgrep", "CodeQL", "Fusion"):
                 metrics = result["configurations"][name]
-                print(f"{name} | {metrics['cases']} | {metrics['TP']} | {metrics['FP']} | {metrics['TN']} | {metrics['FN']} | {metrics['precision']:.2%} | {metrics['recall']:.2%} | {metrics['f1']:.2%}")
+                print(f"{name} | {metrics['cases']} | {metrics['TP']} | {metrics['FP']} | {metrics['TN']} | {metrics['FN']} | {format_precision(metrics)} | {metrics['recall']:.2%} | {metrics['f1']:.2%}")
             print(f"Comparaison JSON écrite dans : {args.out.resolve()}")
             print(f"Comparaison Markdown écrite dans : {args.out.with_suffix('.md').resolve()}")
             return
@@ -194,7 +205,7 @@ def main() -> None:
             analyzer_failures |= execution.status == "failed"
         import_failures = any(execution.status == "failed" for name, execution in executions.items()
                               if "import" in name)
-        failed = _write_reports(findings, args.out, executions)
+        failed = _write_reports(findings, args.out, executions, groq_agents=args.groq_agents)
         if failed or analyzer_failures or import_failures:
             raise SystemExit(2)
     except SystemExit:

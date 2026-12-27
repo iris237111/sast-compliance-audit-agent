@@ -3,36 +3,40 @@ from __future__ import annotations
 
 import logging
 import json
+import os
 from pathlib import Path
+import shutil
 import sys
 import uuid
 
 import streamlit as st
 
-from sast_audit.ai_agent import load_project_env
 from sast_audit.cli import _demo
 from sast_audit.core import Finding
 from sast_audit.orchestrator import SASTOrchestrator
-from sast_audit.webapp import _findings_from_scan, _read_upload
-from sast_audit.ui.components import clear_audit, get_audit, header, masthead, pipeline, render_agent_execution, set_run, store_result
+from sast_audit.webapp import _read_upload
+from sast_audit.ui.components import (
+    display_status, get_audit, header, html, icon, masthead, scanner_details, section, set_run, store_result, switch_to,
+)
 
 LOGGER = logging.getLogger(__name__)
 
 
-def _render_demo() -> None:
-    st.markdown("Exemple statique pour comprendre la fusion. Ce contenu n’est pas une exécution réelle des scanners.")
-    if st.button("Charger la démo dans l’espace de travail", type="primary", key="load-demo"):
-        set_run(st, "DÉMO · EXEMPLE", _demo())
-        st.success("Démo chargée. Ouvre la page Constats pour examiner le verdict.")
+def _render_demo(assisted: bool) -> None:
+    section(st, "Trois alertes, deux constats", "Deux alertes signalent la même injection SQL. Observez comment les agents les regroupent et conservent le niveau le plus élevé.")
+    st.caption("Exemple simulé · Aucun scan. Les contrôles locaux fonctionnent sans réseau.")
+    if st.button("Explorer la démo", type="primary", key="load-demo", icon=":material/play_arrow:"):
+        with st.spinner("Les agents examinent les alertes…"):
+            set_run(st, "DÉMO · EXEMPLE", _demo(), groq_agents=assisted)
+        switch_to(st, "method.py" if assisted else "findings.py")
 
 
-def _render_import() -> None:
-    st.markdown("Charge un export JSON Semgrep et/ou un rapport SARIF CodeQL. Les fichiers sont traités localement.")
+def _render_import(assisted: bool) -> None:
+    section(st, "Importer des rapports", "Ajoutez un ou deux rapports bruts. Les fichiers restent sur cette machine.")
     semgrep_col, codeql_col = st.columns(2, gap="large")
     semgrep = semgrep_col.file_uploader("Semgrep · JSON brut", type=["json"], key="semgrep-upload")
     codeql = codeql_col.file_uploader("CodeQL · SARIF", type=["sarif", "json"], key="codeql-upload")
     if st.button("Importer et arbitrer", type="primary", key="import-reports", disabled=not (semgrep or codeql)):
-        clear_audit(st)
         findings: list[Finding] = []
         execution = {}
         raw_reports = {}
@@ -47,44 +51,58 @@ def _render_import() -> None:
                 parsed = _read_upload(codeql, "sarif")
                 findings.extend(parsed)
                 execution["CodeQL"] = {"tool": "CodeQL", "status": "imported", "operation": "import", "source": codeql.name, "version": None, "duration_seconds": None, "finding_count": len(parsed)}
-            set_run(st, "IMPORT · JSON / SARIF", findings, execution, mode="import", raw_reports=raw_reports)
-            st.success(f"{len(findings)} constat(s) normalisé(s). Ouvre Constats pour examiner l’arbitrage.")
+            with st.spinner("Les agents examinent les alertes…"):
+                set_run(st, "IMPORT · JSON / SARIF", findings, execution, mode="import",
+                        raw_reports=raw_reports, groq_agents=assisted)
+            st.rerun()
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             st.error(str(exc))
 
 
-def _render_local_scan() -> None:
-    st.markdown("Les analyseurs s’exécutent sur cette machine. Le code source n’est pas envoyé à l’agent IA pendant le scan.")
+def _local_tools() -> tuple[str, str]:
+    """Afficher les exécutables repérés, sans lancer de processus ou de scan."""
+    tools = (
+        ("Semgrep", "scan", Path(sys.executable).resolve().parent / "semgrep.exe"),
+        ("CodeQL", "code", Path("data/codeql/codeql/codeql.exe")),
+    )
+    rows, executables = [], []
+    for name, symbol, local in tools:
+        command = name.lower()
+        path = str(local) if local.is_file() else shutil.which(command)
+        executables.append(path or command)
+        label = "Exécutable détecté" if path else "Exécutable introuvable"
+        state = "found" if path else "missing"
+        rows.append(f'<div class="tool {state}"><span>{icon(symbol, 21)}</span><div>'
+                    f'<strong>{name}</strong><small>{icon("check" if path else "alert", 14)} {label}</small></div></div>')
+    html(st, f'<div class="local-tools">{"".join(rows)}</div>')
+    return executables[0], executables[1]
+
+
+def _render_local_scan(assisted: bool) -> None:
+    semgrep_executable, codeql_executable = _local_tools()
     with st.form("local-scan-form"):
-        source = st.text_input("Dossier du projet à analyser", placeholder=r"C:\chemin\vers\mon-projet")
-        col1, col2 = st.columns([1, 1.5], gap="large")
+        source = st.text_input("Dossier du projet à analyser", value="examples", placeholder=r"C:\chemin\vers\mon-projet", help="Le dossier examples contient les fichiers Python fournis avec ce projet.")
+        col1, col2 = st.columns([1, 1.5], gap="small")
         language = col1.selectbox("Langage CodeQL", ["python", "java-kotlin", "javascript", "csharp", "cpp", "go", "ruby", "swift"])
         config = col2.text_input("Configuration Semgrep", value="semgrep_rules.yml")
-        submitted = st.form_submit_button("Lancer Semgrep + CodeQL  +", type="primary", width="content")
-    st.caption("Semgrep applique le fichier de règles choisi; CodeQL crée une base temporaire unique pour ce scan.")
+        with st.container(horizontal=True, vertical_alignment="center", key="start-scan"):
+            submitted = st.form_submit_button("Lancer l’analyse", type="primary", icon=":material/play_arrow:")
+            html(st, f'<div class="private-scan">{icon("shield", 17)} Le code source reste sur cette machine.</div>')
+    st.caption("Le dossier examples contient les fichiers de test. CodeQL crée une base par analyse dans le dossier build.")
     if submitted:
-        clear_audit(st)
-        semgrep_candidate = Path(sys.executable).resolve().parent / "semgrep.exe"
-        semgrep_executable = str(semgrep_candidate) if semgrep_candidate.is_file() else "semgrep"
-        codeql_candidate = Path("data/codeql/codeql/codeql.exe")
-        codeql_executable = str(codeql_candidate) if codeql_candidate.is_file() else "codeql"
+        if not source.strip() or not Path(source.strip()).is_dir():
+            st.error("Choisissez un dossier local existant avant de lancer l’analyse.")
+            return
         database = Path("build") / f"codeql-ui-{uuid.uuid4().hex[:8]}"
         try:
-            with st.spinner("Semgrep et CodeQL analysent le dépôt…"):
-                scan = SASTOrchestrator().run_source(
-                    source, codeql_database=str(database), codeql_language=language,
+            with st.spinner("Analyse du dépôt et revue des agents…"):
+                scan = SASTOrchestrator(groq_agents=assisted).run_source(
+                    source.strip(), codeql_database=str(database), codeql_language=language,
                     semgrep_config=config.strip() or "auto", semgrep_executable=semgrep_executable,
                     codeql_executable=codeql_executable,
                 )
-            audit = store_result(st, scan, mode="scan", label="SCAN LOCAL · SEMGREP / CODEQL")
-            if audit["status"] == "partial":
-                st.warning("Analyse partielle : un analyseur a échoué. Les résultats de l’autre sont conservés et exportables.")
-            elif audit["status"] == "failed":
-                st.error("Les deux analyseurs ont échoué. L’audit n’est pas considéré comme réussi.")
-            elif not audit["verdicts"]:
-                st.success("Analyse terminée sans constat détecté. Cela ne prouve pas que le dépôt est exempt de vulnérabilités.")
-            else:
-                st.success("Analyse terminée. Les statuts réels des analyseurs sont enregistrés ci-dessous.")
+            store_result(st, scan, mode="scan", label="SCAN LOCAL · SEMGREP / CODEQL")
+            st.rerun()
         except (OSError, ValueError, RuntimeError) as exc:
             LOGGER.exception("Échec de l'analyse SAST locale")
             set_run(st, "ÉCHEC · SCAN LOCAL", [], mode="scan", raw_reports={"error": str(exc)}, warnings=[str(exc)])
@@ -96,29 +114,43 @@ def _render_local_scan() -> None:
 
 
 def main() -> None:
-    load_project_env()
     masthead(st)
-    header(st, "Sécurité / analyse de code", "Atelier d’analyse", "Choisis un jeu d’exemple, importe des rapports bruts ou exécute les outils installés localement.")
-    pipeline(st)
-    modes = ["Démo", "Importer", "Scanner un dépôt"]
-    selected = st.session_state.pop("analysis_mode", "Démo")
-    default_index = 1 if selected == "Importer des rapports" else 2 if selected == "Analyser un dépôt" else 0
-    tabs = st.tabs(modes, default=modes[default_index], key="analysis-tabs")
-    with tabs[0]:
-        _render_demo()
-    with tabs[1]:
-        _render_import()
-    with tabs[2]:
-        _render_local_scan()
-    execution = st.session_state.get("sast_scan_execution", {})
-    if execution:
-        with st.expander("État réel des analyseurs importés ou exécutés", expanded=True):
-            for name, detail in execution.items():
-                status = detail.get("status", "unknown")
-                source = detail.get("source", detail.get("version", ""))
-                count = detail.get("finding_count", "?")
-                message = f"{name} · {status} · {count} constat(s) · {source}"
-                st.error(message) if status == "failed" else st.success(message)
-    if get_audit(st):
-        render_agent_execution(st)
+    header(st, "Nouvelle analyse", "Analysez un dossier, importez des résultats existants ou explorez l’exemple fourni.")
+    modes = ["Scanner un dépôt", "Importer", "Démonstration"]
+    requested = st.session_state.pop("analysis_mode", None)
+    if requested in modes:
+        st.session_state["source-mode"] = requested
+    mode = st.radio("Source de l’analyse", modes, key="source-mode", horizontal=True, label_visibility="collapsed")
+    audit = get_audit(st) or {}
+    assisted = False
+    if os.environ.get("GROQ_API_KEY", "").strip():
+        assisted = st.checkbox("Autoriser les quatre agents à consulter Groq pour cette analyse",
+                               key=f"launch-groq-{audit.get('audit_id', 'initial')}-{mode}")
+        if assisted:
+            st.caption("Un seul constat, en priorité un désaccord. Jusqu’à 5 requêtes, sans relance. "
+                       "Groq reçoit les compteurs, statuts, niveaux, accords, qualité des preuves, "
+                       "identifiants ASVS et résultats des contrôles. Aucun code ni chemin de fichier.")
+    if mode == modes[0]:
+        _render_local_scan(assisted)
+    elif mode == modes[1]:
+        with st.container(key="form-import"):
+            _render_import(assisted)
+    else:
+        with st.container(key="form-demo"):
+            _render_demo(assisted)
+    audit = get_audit(st)
+    if not audit or audit["mode"] == "demo":
+        return
+    section(st, "Dernier audit", "Rapports importés" if audit["mode"] == "import" else "Analyse du dossier local")
+    display_status(st, audit)
+    scanner_details(st, audit)
+    with st.container(horizontal=True):
+        if audit["verdicts"] and st.button("Journal des agents", icon=":material/account_tree:"):
+            switch_to(st, "method.py")
+        if audit["verdicts"] and st.button(f"Voir les constats ({len(audit['verdicts'])})", type="primary", icon=":material/policy:"):
+            switch_to(st, "findings.py")
+        if st.button("Voir le rapport", icon=":material/description:"):
+            switch_to(st, "reports.py")
+
+
 main()
