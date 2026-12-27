@@ -160,8 +160,9 @@ def _render_project(mode: str, hosted: bool, assisted: bool) -> None:
             st.caption("Collez le lien du dépôt ou d’un dossier GitHub. Sans branche précisée, "
                        "Prisme utilise la branche par défaut. Aucun jeton nécessaire.")
             with st.expander("Dépôts acceptés et limites"):
-                st.write("Tout dépôt GitHub public peut être analysé. Prisme télécharge uniquement l’archive "
-                         "publique, garde au plus 200 fichiers Python et ne lance aucun fichier du dépôt.")
+                st.write("Tout dépôt GitHub public contenant des fichiers Python peut être analysé. Prisme "
+                         "télécharge uniquement l’archive publique, garde au plus 200 fichiers Python et ne "
+                         "lance aucun fichier du dépôt.")
                 st.caption("Les dépôts privés nécessitent une authentification GitHub. Utilisez Dossier pour "
                            "analyser une copie locale d’un projet privé.")
             ready = bool(url.strip())
