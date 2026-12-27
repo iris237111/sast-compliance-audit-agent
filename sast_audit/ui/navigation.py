@@ -7,6 +7,7 @@ import streamlit as st
 
 from ..ai_agent import load_project_env
 from ..cli import _demo
+from .access import logout_button, require_login
 from .components import get_audit, html, set_run, switch_to
 from .theme import apply_theme
 
@@ -38,14 +39,21 @@ def _sidebar(pages, current) -> None:
                     st.page_link(page, width="stretch")
         with st.container(key="nav-foot", gap="small"):
             _guide()
-            html(st, '<div class="local"><i></i><div>Session locale<small>OWASP ASVS 5.0.0</small></div></div>')
+            if st.session_state["prisme_hosted"]:
+                logout_button()
+            session = "Session en ligne" if st.session_state["prisme_hosted"] else "Session locale"
+            html(st, f'<div class="local"><i></i><div>{session}<small>OWASP ASVS 5.0.0</small></div></div>')
 
 
-def run() -> None:
-    load_project_env()
+def run(*, hosted: bool = False) -> None:
     st.set_page_config(page_title="Prisme · Audit SAST", page_icon=":material/shield:",
                        layout="wide", initial_sidebar_state="auto")
+    st.session_state["prisme_hosted"] = hosted
     apply_theme(st)
+    if hosted:
+        require_login()
+    else:
+        load_project_env()
     folder = Path(__file__).with_name("pages")
     pages = {
         name: st.Page(str(folder / f"{name}.py"), title=title, icon=f":material/{icon}:", default=name == "home")

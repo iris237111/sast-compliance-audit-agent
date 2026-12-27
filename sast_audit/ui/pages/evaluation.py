@@ -95,6 +95,8 @@ def _delta(configs: dict) -> None:
 
 def _source(dataset):
     if dataset == "Importer un JSON":
+        if st.session_state["prisme_hosted"]:
+            st.caption("Le fichier est transmis au serveur. Sélectionnez des mesures anonymisées.")
         upload = st.file_uploader("Comparaison ou évaluation au format JSON", type=["json"], key="evaluation-json-upload")
         if not upload:
             st.caption("Sélectionnez une comparaison des outils ou un fichier de mesures contenant les comptes et les scores.")

@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from html import escape
-import os
 
 import streamlit as st
 
 from sast_audit.ai_agent import AIReviewError, review_finding
+from sast_audit.ui.access import groq_available
 from sast_audit.ui.components import (
     LEVELS, badge, display_status, empty_state, fact_list, finding_name, get_audit, header,
     html, icon, masthead, ordered, scanner_details, section, switch_to, totals,
@@ -68,10 +68,13 @@ def _ai_review(st, verdict) -> None:
     store = audit.setdefault("ai_reviews", {})
     identity = f"{audit['audit_id']}-{_review_key(verdict)}"
     with st.expander("Avis IA facultatif · Groq", expanded=identity in store):
-        st.caption("Groq reçoit la règle, la sévérité, la CWE, le nom du fichier, la ligne, les outils et la justification. Le code et les preuves brutes restent locaux. Cet avis ne modifie pas le verdict.")
+        st.caption("Groq reçoit la règle, la sévérité, la CWE, le nom du fichier, la ligne, les outils et la justification. Le code et les preuves brutes ne sont pas transmis à Groq. Cet avis ne modifie pas le verdict.")
+        if st.session_state["prisme_hosted"] and not groq_available():
+            st.info("Groq est indisponible pour cette session. La revue des agents reste disponible.")
+            return
         consent = st.checkbox("J’accepte d’envoyer ces métadonnées à Groq pour cette revue.", key=f"ai-consent-{identity}")
         if st.button("Demander un avis", key=f"ai-review-{identity}", disabled=not consent):
-            if not os.environ.get("GROQ_API_KEY", "").strip():
+            if not groq_available():
                 st.warning("Clé absente. Ajoute GROQ_API_KEY dans le fichier .env à la racine, puis redémarre Streamlit.")
             else:
                 try:

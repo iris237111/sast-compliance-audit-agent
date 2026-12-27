@@ -28,7 +28,7 @@ def _heading(audit) -> None:
             st.session_state["analysis_mode"] = "Importer"
             switch_to(st, "analysis.py")
         if st.button("Nouvelle analyse", icon=":material/add:", type="primary", key="home-new-analysis"):
-            st.session_state["analysis_mode"] = "Scanner un dépôt"
+            st.session_state["analysis_mode"] = "Démonstration" if st.session_state["prisme_hosted"] else "Scanner un dépôt"
             switch_to(st, "analysis.py")
 
 

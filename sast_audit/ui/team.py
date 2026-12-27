@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from html import escape
-import os
 
 from ..collaboration import ACTIONS, MAX_CALLS, ROLES
+from .access import groq_available
 from .components import finding_name, html, ordered, section, switch_to
 from .state import run_assisted_review
 
@@ -37,8 +37,11 @@ def _request(st, audit: dict, case_id: str) -> None:
                  f"jusqu’à {MAX_CALLS} requêtes, sans relance automatique. La sévérité et la confiance restent protégées.")
         st.caption("Envoi limité aux nombres d’alertes et d’outils, statuts, niveaux, accords, qualité des preuves, "
                    "identifiants ASVS et résultats structurés des contrôles. Aucun nom de fichier, message ou code source.")
-        if not os.environ.get("GROQ_API_KEY", "").strip():
-            st.info("Clé Groq absente. La revue locale fonctionne. Pour utiliser Groq, configure GROQ_API_KEY dans .env et relance Prisme.")
+        if not groq_available():
+            if st.session_state["prisme_hosted"]:
+                st.info("Groq est indisponible pour cette session. Le journal et les vérifications des agents restent disponibles.")
+            else:
+                st.info("Clé Groq absente. La revue locale fonctionne. Pour utiliser Groq, configure GROQ_API_KEY dans .env et relance Prisme.")
             return
         consent = st.checkbox("J’autorise cet envoi à Groq pour ce constat.",
                               key=f"team-consent-{audit['audit_id']}-{case_id}")

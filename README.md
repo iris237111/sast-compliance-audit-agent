@@ -6,6 +6,8 @@ Prisme coordonne Semgrep et CodeQL, regroupe leurs alertes et conserve le niveau
 
 Le [dossier de soutenance](docs/soutenance/README.md) réunit le guide illustré des six pages, la fiche hors ligne, les rapports du scan réel et le journal des quatre agents avec Groq. Il distingue les alertes simulées de la démonstration des mesures obtenues sur les fichiers d’exemple.
 
+La [version hébergée de Prisme](docs/HEBERGEMENT.md) utilise `streamlit_app.py` et demande un code à usage unique par e-mail. Pour analyser des dossiers sur ton ordinateur, garde le point d’entrée local `app.py`.
+
 ## Démarrer en deux minutes
 
 Python 3.10 ou supérieur est nécessaire. Dans PowerShell, depuis ce dossier :
