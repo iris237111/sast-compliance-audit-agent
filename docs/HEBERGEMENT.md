@@ -17,7 +17,7 @@ Dans [Streamlit Community Cloud](https://share.streamlit.io/), connecter le comp
 | Champ | Valeur |
 | --- | --- |
 | Repository | `iris237111/sast-compliance-audit-agent` |
-| Branch | `codex/prisme-cloud` |
+| Branch | `prisme-cloud` |
 | Main file path | `streamlit_app.py` |
 | App URL souhaitée | `prisme-sast` si disponible |
 
