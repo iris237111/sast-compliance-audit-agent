@@ -26,7 +26,6 @@ class AccessError(Exception):
 class WorkOS:
     client_id: str
     api_key: str = field(repr=False)
-    groq_emails: tuple[str, ...] = ()
 
     def _post(self, endpoint: str, payload: dict, *, bearer: bool = False) -> dict:
         # HTTPSConnection ne suit pas les redirections vers un autre hôte.
@@ -78,14 +77,12 @@ def _settings() -> WorkOS | None:
     try:
         cfg = st.secrets["workos"]
         client, key = cfg["client_id"], cfg["api_key"]
-        allowed = cfg.get("groq_emails", [])
     except (KeyError, FileNotFoundError, TypeError):
         return None
     if not (isinstance(client, str) and client.startswith("client_")
             and isinstance(key, str) and key.startswith("sk_")):
         return None
-    emails = tuple(e.strip().lower() for e in allowed if isinstance(e, str)) if isinstance(allowed, list) else ()
-    return WorkOS(client, key, emails)
+    return WorkOS(client, key)
 
 
 class AttemptLimits:
@@ -117,8 +114,9 @@ def _limits() -> AttemptLimits:
 
 
 def groq_available() -> bool:
-    if st.session_state.get("prisme_hosted", False) and not st.session_state.get("_groq_allowed", False):
-        return False
+    # Toute personne déjà authentifiée peut demander une revue, à condition
+    # que le propriétaire ait configuré la clé dans les secrets. La case de
+    # consentement reste obligatoire avant chaque appel pour protéger le quota.
     return bool(os.environ.get("GROQ_API_KEY", "").strip())
 
 
@@ -183,7 +181,7 @@ def require_login() -> None:
     if login:
         if not provider or login[0] != provider.client_id or time.monotonic() >= login[2]:
             _forget_session()
-        st.session_state["_groq_allowed"] = login[1] in provider.groq_emails
+        st.session_state["_groq_allowed"] = True
         return
     with st.container(horizontal_alignment="center"):
         with st.container(width=460, border=True):

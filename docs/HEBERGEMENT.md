@@ -24,10 +24,11 @@ Dans [Streamlit Community Cloud](https://share.streamlit.io/), connecter le comp
 Ouvrir **Advanced settings → Secrets**. Remplacer les deux valeurs entre guillemets par celles de WorkOS. Les paramètres ci-dessous sont des exemples.
 
 ```toml
+GROQ_API_KEY = "REMPLACER_PAR_LA_CLE_GROQ"
+
 [workos]
 client_id = "REMPLACER_PAR_LE_CLIENT_ID"
 api_key = "REMPLACER_PAR_LA_CLE_API"
-groq_emails = []
 ```
 
 Choisir **Deploy**. Streamlit installe les dépendances depuis `requirements.txt`. L’adresse finale est celle confirmée dans le tableau de bord. Pour modifier les valeurs après la publication, utiliser **Settings → Secrets**.
@@ -44,9 +45,9 @@ La page de connexion doit être accessible aux visiteurs sans invitation Streaml
 
 Prisme limite les tentatives d’envoi et de validation par adresse et par processus. Ces compteurs ne sont pas partagés entre serveurs et sont remis à zéro en cas de redémarrage. Pour une diffusion importante, surveiller les quotas et les contrôles d’abus du fournisseur. Les fichiers importés sont envoyés au serveur. Utiliser uniquement des exemples et des rapports anonymisés.
 
-## 4. Activer Groq uniquement pour certaines adresses
+## 4. Activer Groq pour les utilisateurs connectés
 
-Cette étape est facultative. Pour préserver le quota, laisser la clé absente par défaut. Pour activer la revue assistée, placer `GROQ_API_KEY` au début du champ **Secrets**, avant la section `[workos]`. Dans cette section, remplacer la liste vide par les seules adresses autorisées, par exemple `groq_emails = ["responsable@example.org"]`. Une personne connectée avec une autre adresse conserve la revue déterministe. L’appel à Groq exige toujours une action explicite.
+Cette étape est facultative. Pour activer la revue assistée, ajouter `GROQ_API_KEY` dans **Secrets**. Toute personne qui s’est connectée avec le code e-mail peut alors demander une revue. Chaque demande exige une case de consentement et une action explicite. La clé reste uniquement dans les secrets de Streamlit et n’est jamais affichée dans l’application.
 
 ## Exécution locale
 

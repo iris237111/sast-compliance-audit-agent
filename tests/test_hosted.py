@@ -162,12 +162,9 @@ def test_login_service_failure_never_displays_server_response(guest, monkeypatch
     assert "_magic_pending" not in guest.session_state and "sast_audit" not in guest.session_state
 
 
-def test_cloud_groq_requires_explicit_email_allowlist(cloud, monkeypatch):
+def test_cloud_groq_is_available_to_any_verified_user(cloud, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "unit-test")
     cloud.run().button(key="home-new-analysis").click().run()
-    assert not cloud.checkbox
-    cloud.secrets["workos"]["groq_emails"] = [EMAIL]
-    cloud.run()
     assert any(c.key.startswith("launch-groq-") for c in cloud.checkbox)
 
 

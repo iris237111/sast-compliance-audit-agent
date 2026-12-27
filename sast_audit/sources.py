@@ -1,4 +1,4 @@
-"""Petits projets Python autorisés. Aucune extraction générale ni exécution du dépôt."""
+"""Petits projets Python publics. Aucune extraction générale ni exécution du dépôt."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -116,13 +116,6 @@ def from_zip(data: bytes, *, repo: str = "", ref: str = "", folder: str = "") ->
                 if not prefix or not all(i.filename.startswith(prefix) for i in items):
                     raise ValueError("Archive GitHub incomplète.")
                 _parts(prefix[:-1])
-                # Le propriétaire peut autoriser cette analyse sur sa branche publiée.
-                if repo.lower() != EXAMPLE_REPO:
-                    marker = next((i for i in items if i.filename == prefix + ".prisme-sast"), None)
-                    if not marker or marker.file_size > 100 or _read_member(archive, marker).strip() != b"allow-public-audit":
-                        raise ValueError("Dépôt sans autorisation Prisme. Son propriétaire peut ajouter le fichier "
-                                         ".prisme-sast à la racine avec le texte allow-public-audit. "
-                                         "Pour votre propre projet, vous pouvez aussi sélectionner le dossier.")
                 if re.fullmatch(rb"[a-f0-9]{40}", archive.comment):
                     commit = archive.comment.decode("ascii")
             entries = ((i.filename[len(prefix):], i.file_size, lambda i=i: _read_member(archive, i))

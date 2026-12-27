@@ -159,13 +159,11 @@ def _render_project(mode: str, hosted: bool, assisted: bool) -> None:
                                 key="github-url", max_chars=400)
             st.caption("Collez le lien du dépôt ou d’un dossier GitHub. Sans branche précisée, "
                        "Prisme utilise la branche par défaut. Aucun jeton nécessaire.")
-            with st.expander("Comment autoriser mon dépôt ?"):
-                st.write("Les exemples de Prisme sont autorisés. Pour votre dépôt public, ajoutez à la racine "
-                         "de la branche à analyser le fichier ci-dessous, puis publiez-le sur GitHub.")
-                st.code("allow-public-audit", language=None)
-                st.download_button("Télécharger .prisme-sast", "allow-public-audit\n", file_name=".prisme-sast",
-                                   mime="text/plain", key="download-opt-in", on_click="ignore")
-                st.caption("Pour un projet privé, utilisez plutôt Dossier sur votre poste local.")
+            with st.expander("Dépôts acceptés et limites"):
+                st.write("Tout dépôt GitHub public peut être analysé. Prisme télécharge uniquement l’archive "
+                         "publique, garde au plus 200 fichiers Python et ne lance aucun fichier du dépôt.")
+                st.caption("Les dépôts privés nécessitent une authentification GitHub. Utilisez Dossier pour "
+                           "analyser une copie locale d’un projet privé.")
             ready = bool(url.strip())
         else:
             kind = st.radio("Format de la source", ["Dossier Python", "Archive ZIP"], horizontal=True,

@@ -40,7 +40,7 @@ def test_invalid_urls_never_download(monkeypatch, url):
         sources.from_github(url)
 
 
-def test_github_scope_and_owner_opt_in(monkeypatch):
+def test_github_public_repository_is_imported(monkeypatch):
     members = {"repo-main/src/test.py": "a=1", "repo-main/other.py": "b=2"}
     calls = []
     def get(repo, ref):
@@ -48,10 +48,9 @@ def test_github_scope_and_owner_opt_in(monkeypatch):
         return archive(members)
     monkeypatch.setattr(sources, "_download", get)
     url = "https://github.com/classe/repo"
-    with pytest.raises(ValueError, match="autorisation"):
-        sources.from_github(url + ".git")
-    members["repo-main/.prisme-sast"] = "allow-public-audit\n"
+    direct = sources.from_github(url + ".git")
     p = sources.from_github(url + "/tree/main/src/")
+    assert direct.files == {"src/test.py": b"a=1", "other.py": b"b=2"}
     assert calls == [("classe/repo", "HEAD"), ("classe/repo", "main")]
     assert p.files == {"test.py": b"a=1"} and p.commit == "2" * 40
 
