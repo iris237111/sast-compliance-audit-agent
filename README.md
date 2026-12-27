@@ -4,6 +4,10 @@ Prisme coordonne Semgrep et CodeQL, regroupe leurs alertes et conserve le niveau
 
 ## Démonstration et résultats
 
+Le [rapport final de Prisme SAST (PDF, 23 pages)](output/pdf/Rapport_Prisme_SAST_Israa_SEKKAT_LaTeX.pdf) présente les quatre agents, l’étude de cas SQL et les résultats sur OWASP Benchmark et le sous-ensemble Juliet. Les [sources LaTeX](output/pdf/Prisme_SAST_Israa_SEKKAT_LaTeX.zip) incluent les figures et les instructions de compilation.
+
+La première version du rapport reste disponible en [Word](output/Rapport_Prisme_SAST_Israa_SEKKAT.docx) et en [PDF](output/pdf/Rapport_Prisme_SAST_Israa_SEKKAT.pdf).
+
 Le [dossier de soutenance](docs/soutenance/README.md) réunit le guide illustré des six pages, la fiche hors ligne, les rapports du scan réel et le journal des quatre agents avec Groq. Il distingue les alertes simulées de la démonstration des mesures obtenues sur les fichiers d’exemple.
 
 ## Démarrer en deux minutes
