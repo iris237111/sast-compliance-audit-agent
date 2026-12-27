@@ -39,6 +39,8 @@ def build_audit(
     execution = execution or {}
     result = orchestration or SASTOrchestrator().run(findings, execution=execution)
     status = audit_status(mode, execution)
+    if warnings and status == "completed" and mode == "scan":
+        status = "partial"
     if status == "completed" and not result.verdicts:
         status = "completed_no_findings"
     raw_count_values = [record.get("finding_count") for record in execution.values()

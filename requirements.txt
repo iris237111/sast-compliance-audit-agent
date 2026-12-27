@@ -1,1 +1,2 @@
 streamlit>=1.56,<2
+semgrep==1.188.0

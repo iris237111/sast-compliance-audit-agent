@@ -74,7 +74,8 @@ def masthead(st) -> None:
     audit = get_audit(st)
     title = st.session_state.get("prisme_title", "Vue d’ensemble")
     label = STATUS.get((audit or {}).get("status"), "Aucun audit")
-    source = {"import": "Import", "scan": "Scan local"}.get((audit or {}).get("mode"))
+    scan = "Scan en ligne" if st.session_state.get("prisme_hosted") else "Scan local"
+    source = {"import": "Import", "scan": scan}.get((audit or {}).get("mode"))
     context = f"{source} · {label}" if source else label
     tone = "demo" if not source else ("issue" if (audit or {}).get("status") in ("failed", "partial") else "valid")
     if title == "Benchmarks":
@@ -113,7 +114,7 @@ def display_status(st, audit: dict) -> None:
     if status == "demonstration":
         st.caption("Données de démonstration · Aucun analyseur n’a été exécuté.")
     elif status == "partial":
-        st.warning("Analyse partielle. Les résultats disponibles sont conservés. Vérifiez l’analyseur en échec.")
+        st.warning("Analyse partielle. Les résultats disponibles sont conservés. Vérifiez la couverture et les outils.")
     elif status == "failed":
         st.error("Analyse en échec. Aucun verdict de sécurité ne peut être établi.")
     elif status == "completed_no_findings":

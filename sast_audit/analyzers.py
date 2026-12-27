@@ -171,12 +171,13 @@ class AnalyzerLauncherAgent:
     name = "Lanceur-Analyseurs"
 
     def __init__(self, *, semgrep_executable: str = "semgrep", codeql_executable: str = "codeql",
-                 timeout: int = 900) -> None:
+                 timeout: int = 900, low_memory: bool = False) -> None:
         if timeout <= 0:
             raise ValueError("Le délai d'exécution doit être supérieur à zéro.")
         self.semgrep_executable = semgrep_executable
         self.codeql_executable = codeql_executable
         self.timeout = timeout
+        self.low_memory = low_memory
 
     def import_semgrep(self, data: dict[str, Any], source_root: str | Path | None = None) -> AnalyzerExecution:
         try:
@@ -254,7 +255,7 @@ class AnalyzerLauncherAgent:
         # Keep the bundled classroom example usable alongside Semgrep on low-memory laptops.
         # Other repositories retain CodeQL's own resource settings.
         examples = Path(__file__).resolve().parents[1] / "examples"
-        if source_root is not None and Path(source_root).resolve() == examples:
+        if self.low_memory or (source_root is not None and Path(source_root).resolve() == examples):
             command.extend(["--ram=2048", "--threads=1"])
         if queries:
             command.append(queries)

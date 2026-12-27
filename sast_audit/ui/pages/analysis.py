@@ -13,6 +13,8 @@ import streamlit as st
 from sast_audit.cli import _demo
 from sast_audit.analyzers import AnalyzerLauncherAgent
 from sast_audit.core import Finding
+from sast_audit.live import scan_project, scan_slot
+from sast_audit.sources import EXAMPLE_URL, from_directory, from_github, from_zip
 from sast_audit.orchestrator import SASTOrchestrator
 from sast_audit.webapp import _read_upload
 from sast_audit.ui.access import groq_available
@@ -140,19 +142,99 @@ def _render_local_scan(assisted: bool) -> None:
             st.error(f"Erreur inattendue ({type(exc).__name__}). Consulte les dernières lignes du terminal pour le diagnostic.")
 
 
+def _render_project(mode: str, hosted: bool, assisted: bool) -> None:
+    github = mode == "GitHub"
+    section(st, "Analyser un dépôt GitHub" if github else "Choisir un dossier sur cet ordinateur",
+            "Semgrep en direct · CodeQL par import SARIF" if hosted else "Semgrep et CodeQL en direct sur ce PC")
+    if hosted:
+        st.caption("Les sources sélectionnées transitent par le serveur. Utilisez uniquement du code autorisé "
+                   "sans secrets ni données confidentielles. Le dossier de travail est supprimé après le scan.")
+    else:
+        st.caption("Les sources sont analysées sur ce PC dans un dossier temporaire.")
+    with st.container(border=True, key="live-source"):
+        if github:
+            if st.button("Utiliser les exemples de Prisme", key="github-example", icon=":material/science:"):
+                st.session_state["github-url"] = EXAMPLE_URL
+            url = st.text_input("Lien GitHub public", placeholder="https://github.com/compte/projet",
+                                key="github-url", max_chars=400)
+            st.caption("Collez le lien du dépôt ou d’un dossier GitHub. Sans branche précisée, "
+                       "Prisme utilise la branche par défaut. Aucun jeton nécessaire.")
+            with st.expander("Comment autoriser mon dépôt ?"):
+                st.write("Les exemples de Prisme sont autorisés. Pour votre dépôt public, ajoutez à la racine "
+                         "de la branche à analyser le fichier ci-dessous, puis publiez-le sur GitHub.")
+                st.code("allow-public-audit", language=None)
+                st.download_button("Télécharger .prisme-sast", "allow-public-audit\n", file_name=".prisme-sast",
+                                   mime="text/plain", key="download-opt-in", on_click="ignore")
+                st.caption("Pour un projet privé, utilisez plutôt Dossier sur votre poste local.")
+            ready = bool(url.strip())
+        else:
+            kind = st.radio("Format de la source", ["Dossier Python", "Archive ZIP"], horizontal=True,
+                            key="upload-kind", label_visibility="collapsed")
+            if kind == "Dossier Python":
+                files = st.file_uploader("Sélectionner un dossier contenant des fichiers .py",
+                                         type=["py"], accept_multiple_files="directory", key="project-directory",
+                                         max_upload_size=1)
+                ready = bool(files)
+            else:
+                archive = st.file_uploader("Archive du projet · 20 Mio maximum", type=["zip"],
+                                           key="project-zip", max_upload_size=20)
+                ready = archive is not None
+        st.caption("Python uniquement · 200 fichiers au plus · 512 Kio par fichier · 3 Mio de sources. "
+                   "Deux règles Semgrep vérifient la concaténation SQL et les appels subprocess avec shell=True.")
+        sarif = None
+        if hosted and st.toggle("Joindre aussi un rapport CodeQL du même projet", key=f"join-codeql-{mode}"):
+            sarif = st.file_uploader("CodeQL · SARIF de la même révision et de la même racine",
+                                     type=["sarif", "json"], key=f"live-sarif-{mode}", max_upload_size=5)
+            ready = ready and sarif is not None
+        submit = st.button("Lancer l’analyse en direct", type="primary", icon=":material/play_arrow:",
+                           disabled=not ready, key=f"run-project-{mode}")
+    if not submit:
+        return
+    try:
+        with scan_slot(), st.status("Préparation de l’analyse…", expanded=True) as status:
+            report = json.loads(sarif.getvalue().decode("utf-8-sig")) if sarif is not None else None
+            if sarif is not None and not isinstance(report, dict):
+                raise ValueError("Fichier CodeQL invalide. Sélectionnez un rapport SARIF.")
+            if github:
+                status.write("Lecture de l’archive GitHub…")
+                project = from_github(url)
+            elif kind == "Dossier Python":
+                project = from_directory(files)
+            else:
+                project = from_zip(archive.getvalue())
+            result, warnings = scan_project(project, hosted=hosted, assisted=assisted,
+                                            sarif=report, progress=status.write)
+            label = "GITHUB" if github else "DOSSIER"
+            label += " · EN LIGNE" if hosted else " · LOCAL"
+            store_result(st, result, mode="scan", label=label, warnings=warnings)
+        st.session_state["live-complete"] = True
+        st.rerun()
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        st.error("Le rapport CodeQL doit être un fichier SARIF lisible en UTF-8. L’audit précédent est conservé.")
+    except ValueError as exc:
+        st.error(str(exc) + " L’audit précédent est conservé.")
+    except (OSError, RuntimeError, RecursionError, TypeError, KeyError, AttributeError):
+        st.error("Impossible de traiter ces fichiers. Vérifiez le format et la taille. L’audit précédent est conservé.")
+
+
 def main() -> None:
     masthead(st)
     hosted = st.session_state["prisme_hosted"]
     if hosted:
-        header(st, "Nouvelle analyse", "Explorez la démo ou importez les rapports de vos outils. Le scan de dossiers est disponible sur le poste local.")
-        modes = ["Démonstration", "Exécution archivée", "Importer"]
+        header(st, "Nouvelle analyse", "Analysez vos sources Python en direct, importez des rapports ou consultez un exemple.")
+        modes = ["Dossier", "GitHub", "Importer", "Démonstration", "Exécution archivée"]
     else:
-        header(st, "Nouvelle analyse", "Analysez un dossier, importez des résultats existants ou explorez l’exemple fourni.")
-        modes = ["Scanner un dépôt", "Importer", "Démonstration"]
+        header(st, "Nouvelle analyse", "Utilisez un chemin local, choisissez un dossier ou collez un lien GitHub.")
+        modes = ["Scanner un dépôt", "Dossier", "GitHub", "Importer", "Démonstration"]
+    finished = st.session_state.pop("live-complete", False)
+    if finished:
+        for key in ("project-directory", "project-zip", "live-sarif-GitHub", "live-sarif-Dossier"):
+            st.session_state.pop(key, None)
     requested = st.session_state.pop("analysis_mode", None)
     if requested in modes:
         st.session_state["source-mode"] = requested
-    mode = st.radio("Source de l’analyse", modes, key="source-mode", horizontal=True, label_visibility="collapsed")
+    mode = st.radio("Source de l’analyse", modes, key="source-mode", horizontal=True, label_visibility="collapsed",
+                    format_func=lambda value: "Chemin local" if value == "Scanner un dépôt" else value)
     audit = get_audit(st) or {}
     assisted = False
     if groq_available():
@@ -162,7 +244,9 @@ def main() -> None:
             st.caption("Un seul constat, en priorité un désaccord. Jusqu’à 5 requêtes, sans relance. "
                        "Groq reçoit les compteurs, statuts, niveaux, accords, qualité des preuves, "
                        "identifiants ASVS et résultats des contrôles. Aucun code ni chemin de fichier.")
-    if mode == "Scanner un dépôt" and not hosted:
+    if mode in ("Dossier", "GitHub"):
+        _render_project(mode, hosted, assisted)
+    elif mode == "Scanner un dépôt" and not hosted:
         _render_local_scan(assisted)
     elif mode == "Exécution archivée" and hosted:
         _render_archive(assisted)
@@ -175,7 +259,19 @@ def main() -> None:
     audit = get_audit(st)
     if not audit or audit["mode"] == "demo":
         return
-    section(st, "Dernier audit", "Rapports importés" if audit["mode"] == "import" else "Analyse du dossier local")
+    if finished:
+        st.success(f"Nouvel audit disponible · {len(audit['verdicts'])} constat(s).")
+    section(st, "Dernier audit", audit["label"])
+    scope = audit["report_json"].get("source_scope")
+    if scope:
+        identifier = scope["repository"] or "Dossier sélectionné"
+        if scope["folder"]:
+            identifier += " / " + scope["folder"]
+        if scope["commit"]:
+            identifier += " · " + scope["commit"][:12]
+        st.caption(f"{identifier} · {scope['python_files']} fichier(s) Python")
+        if hosted and "CodeQL" not in audit["execution"]:
+            st.caption("Semgrep exécuté en direct. Aucun rapport CodeQL associé.")
     display_status(st, audit)
     scanner_details(st, audit)
     with st.container(horizontal=True):
